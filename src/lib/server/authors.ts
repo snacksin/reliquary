@@ -425,8 +425,13 @@ export function linkAuthor(db: Database, alias: string, target: string): void {
 		.get(alias) as { account: string } | undefined;
 	if (active) throw new Error(`already linked to ${active.account}`);
 	if (!authorKeyExists(db, target)) throw new Error('no such author');
+	// A target linked to ITSELF isn't a chain: an AO3 account whose name is
+	// also the byline of its non-AO3 fics (Rikhi's Drive exports) auto-links
+	// "Rikhi" → "Rikhi". Only a link to a different name blocks this one.
 	const targetLinked = db
-		.prepare(`SELECT 1 FROM author_links WHERE alias = ? AND kind <> 'blocked'`)
+		.prepare(
+			`SELECT 1 FROM author_links WHERE alias = ? AND kind <> 'blocked' AND account <> alias`
+		)
 		.get(target);
 	if (targetLinked) throw new Error('that author is itself linked to someone else');
 
