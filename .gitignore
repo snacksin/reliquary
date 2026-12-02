@@ -9,7 +9,7 @@ node_modules
 /build
 
 # Data
-data/
+/data/
 *.db
 
 # Claude Code local config
