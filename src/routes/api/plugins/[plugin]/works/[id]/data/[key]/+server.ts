@@ -45,7 +45,7 @@ export const PUT: RequestHandler = async ({ params, request }) => {
 	const text = await request.text();
 	// Body is { value: … } plus a little wrapper, so this is a safe early cap.
 	if (Buffer.byteLength(text) > MAX_PLUGIN_VALUE_BYTES + 64) throw error(413, 'value too large');
-	let payload: { value?: unknown } | null = null;
+	let payload: { value?: unknown } | null;
 	try {
 		payload = JSON.parse(text) as { value?: unknown };
 	} catch {
