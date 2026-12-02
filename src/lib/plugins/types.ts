@@ -23,7 +23,21 @@ export interface ReliquaryPlugin {
 	defaultEnabled: boolean;
 	/** When set, the reader shows a button that opens this in the side drawer. */
 	readerPanel?: Component<ReaderPanelProps>;
+	/**
+	 * On phones (≤900px), open as a thin strip along the bottom instead of
+	 * full screen, so the story stays readable. The panel must then render
+	 * a compact view when `layout === 'strip'`.
+	 */
+	readerStrip?: boolean;
 }
+
+/**
+ * Where the panel is showing:
+ * - 'side'  desktop drawer docked on the right, the story reflowed beside it
+ * - 'full'  the whole screen (phones)
+ * - 'strip' a ~60px strip along the bottom (phones, plugins with readerStrip)
+ */
+export type PanelLayout = 'side' | 'full' | 'strip';
 
 export interface ReaderPanelProps {
 	work: PluginWork;
@@ -31,6 +45,9 @@ export interface ReaderPanelProps {
 	chapter: number | null;
 	/** Storage for this plugin + this work only. */
 	store: PluginStore;
+	layout: PanelLayout;
+	/** From the strip: open the full panel. */
+	expand: () => void;
 	/** Close the drawer. */
 	close: () => void;
 }

@@ -14,7 +14,9 @@ const plugin: ReliquaryPlugin = {
 		'A family tree of characters for each fic: drag-around cards with pronouns and nicknames, and a different line for each kind of relationship.',
 	icon: UsersRound,
 	defaultEnabled: true,
-	readerPanel: CastBoard
+	readerPanel: CastBoard,
+	// Phones: a strip of names + pronouns along the bottom while reading.
+	readerStrip: true
 };
 
 export default plugin;

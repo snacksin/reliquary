@@ -32,7 +32,7 @@
 	 * is saved per device in localStorage, since phone and laptop screens
 	 * differ. The drawer remounts this component when the fic changes.
 	 */
-	let { work, store }: ReaderPanelProps = $props();
+	let { work, store, layout, expand }: ReaderPanelProps = $props();
 
 	const arrowId = `cl-arrow-${newId()}`;
 	const MIN_SCALE = 0.3;
@@ -807,386 +807,473 @@
 
 <svelte:document onkeydown={onDocKeydown} onpointerdown={onDocPointerdown} />
 
-<div class="cl" bind:this={root}>
-	<div class="cl-bar">
-		<div class="cl-titlewrap">
-			{#if renaming}
-				<input
-					class="cl-title-input"
-					bind:this={titleInput}
-					bind:value={titleDraft}
-					maxlength="120"
-					aria-label="Board name"
-					onkeydown={(e) => {
-						if (e.key === 'Enter') endRename(true);
-						if (e.key === 'Escape') {
-							e.preventDefault();
-							endRename(false);
-						}
-					}}
-					onblur={() => endRename(true)}
-				/>
-			{:else}
-				<button
-					type="button"
-					class="cl-title"
-					title="Rename this board"
-					disabled={!board}
-					onclick={startRename}>{board?.title ?? work.title}</button
-				>
-			{/if}
-			<div class="cl-sub">
-				{subText}
-				{#if saveStatus === 'error'}
-					· <button type="button" class="cl-retry" onclick={retrySave}>Not saved, retry</button>
-				{/if}
-			</div>
-		</div>
-		<button type="button" class="cl-primary" disabled={!board} onclick={() => openEditor(null)}
-			>+ Character</button
-		>
-		<button
-			type="button"
-			class="cl-icon cl-menu-btn"
-			aria-label="More options"
-			aria-expanded={menuOpen}
-			onclick={() => {
-				const was = menuOpen;
-				closePopovers();
-				menuOpen = !was;
-			}}>⋯</button
-		>
-	</div>
-
-	{#if menuOpen}
-		<div class="cl-pop cl-menu">
-			<button
-				type="button"
-				onclick={() => {
-					closePopovers();
-					legendOpen = true;
-				}}>Line key</button
-			>
-			<button
-				type="button"
-				onclick={() => {
-					closePopovers();
-					fitAll();
-				}}>Fit everyone on screen</button
-			>
-			<hr />
-			<button type="button" onclick={saveToFile}>Save this board to a file</button>
-			<button
-				type="button"
-				onclick={() => {
-					closePopovers();
-					fileInput?.click();
-				}}>Load from a file…</button
-			>
-			<hr />
-			<button type="button" class="cl-danger" onclick={clearBoard}>Clear this board</button>
-		</div>
-	{/if}
-
-	{#if legendOpen}
-		<div class="cl-pop cl-legend">
-			<div class="cl-pop-head">
-				<strong>Line key</strong>
-				<button type="button" class="cl-x" aria-label="Close line key" onclick={closePopovers}
-					>×</button
-				>
-			</div>
-			{#each TYPE_ORDER as type (type)}
-				<div class="cl-row">
-					{@render mini(type)}
-					<div>
-						<div class="cl-row-name">{type === 'other' ? 'Other' : TYPES[type].name}</div>
-						<div class="cl-row-desc">{TYPES[type].desc}</div>
-					</div>
-				</div>
-			{/each}
-		</div>
-	{/if}
-
-	<div
-		class="cl-viewport"
-		bind:this={viewport}
-		style:background-position="{view.x}px {view.y}px"
-		style:background-size="{20 * view.scale}px {20 * view.scale}px"
-	>
-		<div class="cl-world" style:transform="translate({view.x}px, {view.y}px) scale({view.scale})">
-			<svg class="cl-lines" aria-hidden="true">
-				<defs>
-					<marker
-						id={arrowId}
-						viewBox="0 0 10 10"
-						refX="9"
-						refY="5"
-						markerWidth="5"
-						markerHeight="5"
-						orient="auto-start-reverse"
-					>
-						<path d="M0,1 L10,5 L0,9 z" class="cl-arrowhead" />
-					</marker>
-				</defs>
-				{#each drawn as d (d.link.id)}
-					<g class="cl-link">
-						{@render shapesOf(d.shapes)}
-						{#if d.link.label}
-							<text
-								class="cl-label"
-								x={(d.p1.x + d.p2.x) / 2}
-								y={(d.p1.y + d.p2.y) / 2}
-								text-anchor="middle"
-								dominant-baseline="middle">{d.link.label}</text
-							>
-						{/if}
-						<line
-							class="cl-hit"
-							data-id={d.link.id}
-							x1={d.p1.x}
-							y1={d.p1.y}
-							x2={d.p2.x}
-							y2={d.p2.y}
-						/>
-					</g>
-				{/each}
-				{#if temp}
-					<line class="cl-temp" x1={temp.from.x} y1={temp.from.y} x2={temp.to.x} y2={temp.to.y} />
-					<circle class="cl-temp-dot" cx={temp.to.x} cy={temp.to.y} r="4" />
-				{/if}
-			</svg>
-			{#if board}
-				{#each board.people as p (p.id)}
-					{@const c = COLORS[p.color] ?? COLORS.lavender}
-					<div
-						class="cl-card"
-						class:dragging={draggingId === p.id}
-						class:drop={dropTarget === p.id}
-						data-id={p.id}
-						role="button"
-						tabindex="0"
-						aria-label="{p.name}{p.pronouns ? `, ${p.pronouns}` : ''}. Press Enter to edit."
-						style:left="{p.x}px"
-						style:top="{p.y}px"
-						style:background={c.bg}
-						style:border-color={c.edge}
-						bind:offsetWidth={widths[p.id]}
-						bind:offsetHeight={heights[p.id]}
-						onkeydown={(e) => cardKey(e, p.id)}
-					>
-						<div class="cl-name">{p.name}</div>
-						{#if p.pronouns}<span class="cl-pron">{p.pronouns}</span>{/if}
-						{#if p.nicknames.length}<div class="cl-aka">aka {p.nicknames.join(', ')}</div>{/if}
-						{#if p.note}<div class="cl-note">{p.note}</div>{/if}
-						<span
-							class="cl-handle"
-							title="Drag onto another card to connect them"
-							aria-hidden="true">+</span
-						>
-					</div>
-				{/each}
-			{/if}
-		</div>
-
+{#if layout === 'strip'}
+	<!-- Phones: a thin strip of names + pronouns so the story stays readable.
+	     Any tap opens the full board. Board state lives in this component's
+	     script, so switching between strip and full loses nothing. -->
+	<div class="cl-strip">
 		{#if loadError}
-			<div class="cl-empty">
-				<div class="cl-empty-card">
-					<strong>Couldn't load this board</strong>
-					<p>{loadError}</p>
-				</div>
-			</div>
+			<span class="cl-strip-note">Couldn't load this board</span>
 		{:else if !board}
-			<div class="cl-empty"><div class="cl-empty-card">Loading…</div></div>
+			<span class="cl-strip-note">Loading…</span>
 		{:else if board.people.length === 0}
-			<div class="cl-empty">
-				<div class="cl-empty-card">
-					<strong>No characters yet</strong>
-					<p>
-						Tap <b>+ Character</b> to add someone. Then drag the little
-						<span class="cl-dot">+</span> on a card onto another card to connect them.
-					</p>
-				</div>
-			</div>
-		{/if}
-
-		{#if board}
-			<div class="cl-zoom">
+			<button type="button" class="cl-strip-empty" onclick={expand}
+				>No characters yet · tap to add</button
+			>
+		{:else}
+			{#each board.people as p (p.id)}
+				{@const c = COLORS[p.color] ?? COLORS.lavender}
 				<button
 					type="button"
-					class="cl-icon"
-					aria-label="Zoom out"
-					onclick={() => zoomButton('out')}>−</button
+					class="cl-chip"
+					style:background={c.bg}
+					style:border-color={c.edge}
+					aria-label="{p.name}{p.pronouns ? `, ${p.pronouns}` : ''}. Open the full board."
+					onclick={expand}
 				>
-				<button
-					type="button"
-					class="cl-icon"
-					aria-label="Fit everyone on screen"
-					onclick={() => zoomButton('fit')}>⤢</button
-				>
-				<button type="button" class="cl-icon" aria-label="Zoom in" onclick={() => zoomButton('in')}
-					>+</button
-				>
-			</div>
-		{/if}
-	</div>
-
-	{#if picker}
-		<div
-			class="cl-pop cl-picker"
-			style:left="{pickerPos.left}px"
-			style:top="{pickerPos.top}px"
-			bind:offsetWidth={pickerW}
-			bind:offsetHeight={pickerH}
-		>
-			<div class="cl-pop-head">
-				<strong>{pickerTitle}</strong>
-				<button type="button" class="cl-x" aria-label="Close" onclick={closePopovers}>×</button>
-			</div>
-			{#each pickerOptions as o (o.type + o.from)}
-				<button
-					type="button"
-					class="cl-row cl-choice"
-					class:current={isCurrent(o)}
-					onclick={() => choose(o)}
-				>
-					{@render mini(o.type)}
-					<span>{o.text}</span>
+					<span class="cl-chip-name">{p.name}</span>
+					{#if p.pronouns}<span class="cl-chip-pron">{p.pronouns}</span>{/if}
 				</button>
 			{/each}
-			<label class="cl-field cl-small">
-				Label (optional)
-				<input
-					type="text"
-					bind:value={pickerLabel}
-					maxlength="40"
-					placeholder="e.g. adopted, step, secret"
-					onkeydown={(e) => {
-						if (e.key === 'Enter' && picker?.mode === 'edit') pickerDone();
-					}}
-				/>
-			</label>
-			{#if picker.mode === 'edit'}
-				<div class="cl-pop-foot">
-					<button type="button" class="cl-danger" onclick={pickerDelete}>Delete line</button>
-					<button type="button" class="cl-primary" onclick={pickerDone}>Done</button>
+		{/if}
+	</div>
+{:else}
+	<div class="cl" bind:this={root}>
+		<div class="cl-bar">
+			<div class="cl-titlewrap">
+				{#if renaming}
+					<input
+						class="cl-title-input"
+						bind:this={titleInput}
+						bind:value={titleDraft}
+						maxlength="120"
+						aria-label="Board name"
+						onkeydown={(e) => {
+							if (e.key === 'Enter') endRename(true);
+							if (e.key === 'Escape') {
+								e.preventDefault();
+								endRename(false);
+							}
+						}}
+						onblur={() => endRename(true)}
+					/>
+				{:else}
+					<button
+						type="button"
+						class="cl-title"
+						title="Rename this board"
+						disabled={!board}
+						onclick={startRename}>{board?.title ?? work.title}</button
+					>
+				{/if}
+				<div class="cl-sub">
+					{subText}
+					{#if saveStatus === 'error'}
+						· <button type="button" class="cl-retry" onclick={retrySave}>Not saved, retry</button>
+					{/if}
+				</div>
+			</div>
+			<button type="button" class="cl-primary" disabled={!board} onclick={() => openEditor(null)}
+				>+ Character</button
+			>
+			<button
+				type="button"
+				class="cl-icon cl-menu-btn"
+				aria-label="More options"
+				aria-expanded={menuOpen}
+				onclick={() => {
+					const was = menuOpen;
+					closePopovers();
+					menuOpen = !was;
+				}}>⋯</button
+			>
+		</div>
+
+		{#if menuOpen}
+			<div class="cl-pop cl-menu">
+				<button
+					type="button"
+					onclick={() => {
+						closePopovers();
+						legendOpen = true;
+					}}>Line key</button
+				>
+				<button
+					type="button"
+					onclick={() => {
+						closePopovers();
+						fitAll();
+					}}>Fit everyone on screen</button
+				>
+				<hr />
+				<button type="button" onclick={saveToFile}>Save this board to a file</button>
+				<button
+					type="button"
+					onclick={() => {
+						closePopovers();
+						fileInput?.click();
+					}}>Load from a file…</button
+				>
+				<hr />
+				<button type="button" class="cl-danger" onclick={clearBoard}>Clear this board</button>
+			</div>
+		{/if}
+
+		{#if legendOpen}
+			<div class="cl-pop cl-legend">
+				<div class="cl-pop-head">
+					<strong>Line key</strong>
+					<button type="button" class="cl-x" aria-label="Close line key" onclick={closePopovers}
+						>×</button
+					>
+				</div>
+				{#each TYPE_ORDER as type (type)}
+					<div class="cl-row">
+						{@render mini(type)}
+						<div>
+							<div class="cl-row-name">{type === 'other' ? 'Other' : TYPES[type].name}</div>
+							<div class="cl-row-desc">{TYPES[type].desc}</div>
+						</div>
+					</div>
+				{/each}
+			</div>
+		{/if}
+
+		<div
+			class="cl-viewport"
+			bind:this={viewport}
+			style:background-position="{view.x}px {view.y}px"
+			style:background-size="{20 * view.scale}px {20 * view.scale}px"
+		>
+			<div class="cl-world" style:transform="translate({view.x}px, {view.y}px) scale({view.scale})">
+				<svg class="cl-lines" aria-hidden="true">
+					<defs>
+						<marker
+							id={arrowId}
+							viewBox="0 0 10 10"
+							refX="9"
+							refY="5"
+							markerWidth="5"
+							markerHeight="5"
+							orient="auto-start-reverse"
+						>
+							<path d="M0,1 L10,5 L0,9 z" class="cl-arrowhead" />
+						</marker>
+					</defs>
+					{#each drawn as d (d.link.id)}
+						<g class="cl-link">
+							{@render shapesOf(d.shapes)}
+							{#if d.link.label}
+								<text
+									class="cl-label"
+									x={(d.p1.x + d.p2.x) / 2}
+									y={(d.p1.y + d.p2.y) / 2}
+									text-anchor="middle"
+									dominant-baseline="middle">{d.link.label}</text
+								>
+							{/if}
+							<line
+								class="cl-hit"
+								data-id={d.link.id}
+								x1={d.p1.x}
+								y1={d.p1.y}
+								x2={d.p2.x}
+								y2={d.p2.y}
+							/>
+						</g>
+					{/each}
+					{#if temp}
+						<line class="cl-temp" x1={temp.from.x} y1={temp.from.y} x2={temp.to.x} y2={temp.to.y} />
+						<circle class="cl-temp-dot" cx={temp.to.x} cy={temp.to.y} r="4" />
+					{/if}
+				</svg>
+				{#if board}
+					{#each board.people as p (p.id)}
+						{@const c = COLORS[p.color] ?? COLORS.lavender}
+						<div
+							class="cl-card"
+							class:dragging={draggingId === p.id}
+							class:drop={dropTarget === p.id}
+							data-id={p.id}
+							role="button"
+							tabindex="0"
+							aria-label="{p.name}{p.pronouns ? `, ${p.pronouns}` : ''}. Press Enter to edit."
+							style:left="{p.x}px"
+							style:top="{p.y}px"
+							style:background={c.bg}
+							style:border-color={c.edge}
+							bind:offsetWidth={widths[p.id]}
+							bind:offsetHeight={heights[p.id]}
+							onkeydown={(e) => cardKey(e, p.id)}
+						>
+							<div class="cl-name">{p.name}</div>
+							{#if p.pronouns}<span class="cl-pron">{p.pronouns}</span>{/if}
+							{#if p.nicknames.length}<div class="cl-aka">aka {p.nicknames.join(', ')}</div>{/if}
+							{#if p.note}<div class="cl-note">{p.note}</div>{/if}
+							<span
+								class="cl-handle"
+								title="Drag onto another card to connect them"
+								aria-hidden="true">+</span
+							>
+						</div>
+					{/each}
+				{/if}
+			</div>
+
+			{#if loadError}
+				<div class="cl-empty">
+					<div class="cl-empty-card">
+						<strong>Couldn't load this board</strong>
+						<p>{loadError}</p>
+					</div>
+				</div>
+			{:else if !board}
+				<div class="cl-empty"><div class="cl-empty-card">Loading…</div></div>
+			{:else if board.people.length === 0}
+				<div class="cl-empty">
+					<div class="cl-empty-card">
+						<strong>No characters yet</strong>
+						<p>
+							Tap <b>+ Character</b> to add someone. Then drag the little
+							<span class="cl-dot">+</span> on a card onto another card to connect them.
+						</p>
+					</div>
+				</div>
+			{/if}
+
+			{#if board}
+				<div class="cl-zoom">
+					<button
+						type="button"
+						class="cl-icon"
+						aria-label="Zoom out"
+						onclick={() => zoomButton('out')}>−</button
+					>
+					<button
+						type="button"
+						class="cl-icon"
+						aria-label="Fit everyone on screen"
+						onclick={() => zoomButton('fit')}>⤢</button
+					>
+					<button
+						type="button"
+						class="cl-icon"
+						aria-label="Zoom in"
+						onclick={() => zoomButton('in')}>+</button
+					>
 				</div>
 			{/if}
 		</div>
-	{/if}
 
-	<dialog class="cl-dialog" bind:this={dlg} onclose={() => (editingId = null)}>
-		<form onsubmit={saveEditor}>
-			<h3>{editingPerson ? 'Edit character' : 'New character'}</h3>
-			<label class="cl-field">
-				Name
-				<input
-					bind:this={nameInput}
-					bind:value={draft.name}
-					type="text"
-					required
-					autocomplete="off"
-					maxlength="60"
-				/>
-			</label>
-			<label class="cl-field">
-				Pronouns
-				<input
-					bind:value={draft.pronouns}
-					type="text"
-					list="cl-pronouns"
-					autocomplete="off"
-					maxlength="30"
-					placeholder="e.g. she/her"
-				/>
-			</label>
-			<datalist id="cl-pronouns">
-				<option value="she/her"></option>
-				<option value="he/him"></option>
-				<option value="they/them"></option>
-				<option value="she/they"></option>
-				<option value="he/they"></option>
-				<option value="it/its"></option>
-				<option value="xe/xem"></option>
-				<option value="any pronouns"></option>
-			</datalist>
-			<label class="cl-field">
-				Nicknames <span class="cl-hint">(commas between)</span>
-				<input
-					bind:value={draft.nicknames}
-					type="text"
-					autocomplete="off"
-					maxlength="200"
-					placeholder="e.g. T, Teddy"
-				/>
-			</label>
-			<label class="cl-field">
-				Note
-				<textarea
-					bind:value={draft.note}
-					rows="2"
-					maxlength="300"
-					placeholder="e.g. narrator's cousin, hates boats"
-				></textarea>
-			</label>
-			<fieldset class="cl-field">
-				<legend>Color</legend>
-				<div class="cl-swatches">
-					{#each COLOR_KEYS as key (key)}
-						<label title={COLORS[key].name}>
-							<input
-								type="radio"
-								name="cl-color"
-								value={key}
-								bind:group={draft.color}
-								aria-label={COLORS[key].name}
-							/>
-							<span style:background={COLORS[key].bg} style:border-color={COLORS[key].edge}></span>
-						</label>
-					{/each}
+		{#if picker}
+			<div
+				class="cl-pop cl-picker"
+				style:left="{pickerPos.left}px"
+				style:top="{pickerPos.top}px"
+				bind:offsetWidth={pickerW}
+				bind:offsetHeight={pickerH}
+			>
+				<div class="cl-pop-head">
+					<strong>{pickerTitle}</strong>
+					<button type="button" class="cl-x" aria-label="Close" onclick={closePopovers}>×</button>
 				</div>
-			</fieldset>
-			{#if editingPerson && editingLinks.length}
-				<div class="cl-conn">
-					<div class="cl-conn-head">Connections</div>
-					<ul>
-						{#each editingLinks as l (l.id)}
-							{@const text = relationText(l, editingPerson.id, nameOf)}
-							<li>
-								{@render mini(l.type)}
-								<span>{text}</span>
-								<button
-									type="button"
-									class="cl-x"
-									aria-label="Remove: {text}"
-									onclick={() => removeLink(l.id)}>×</button
-								>
-							</li>
-						{/each}
-					</ul>
-				</div>
-			{/if}
-			<div class="cl-dlg-foot">
-				{#if editingPerson}
-					<button type="button" class="cl-danger" onclick={deleteEditing}>Delete</button>
+				{#each pickerOptions as o (o.type + o.from)}
+					<button
+						type="button"
+						class="cl-row cl-choice"
+						class:current={isCurrent(o)}
+						onclick={() => choose(o)}
+					>
+						{@render mini(o.type)}
+						<span>{o.text}</span>
+					</button>
+				{/each}
+				<label class="cl-field cl-small">
+					Label (optional)
+					<input
+						type="text"
+						bind:value={pickerLabel}
+						maxlength="40"
+						placeholder="e.g. adopted, step, secret"
+						onkeydown={(e) => {
+							if (e.key === 'Enter' && picker?.mode === 'edit') pickerDone();
+						}}
+					/>
+				</label>
+				{#if picker.mode === 'edit'}
+					<div class="cl-pop-foot">
+						<button type="button" class="cl-danger" onclick={pickerDelete}>Delete line</button>
+						<button type="button" class="cl-primary" onclick={pickerDone}>Done</button>
+					</div>
 				{/if}
-				<span class="cl-spacer"></span>
-				<button type="button" onclick={() => dlg?.close()}>Cancel</button>
-				<button type="submit" class="cl-primary">Save</button>
 			</div>
-		</form>
-	</dialog>
+		{/if}
 
-	<input
-		type="file"
-		accept="application/json,.json"
-		hidden
-		bind:this={fileInput}
-		onchange={onFile}
-	/>
-</div>
+		<dialog class="cl-dialog" bind:this={dlg} onclose={() => (editingId = null)}>
+			<form onsubmit={saveEditor}>
+				<h3>{editingPerson ? 'Edit character' : 'New character'}</h3>
+				<label class="cl-field">
+					Name
+					<input
+						bind:this={nameInput}
+						bind:value={draft.name}
+						type="text"
+						required
+						autocomplete="off"
+						maxlength="60"
+					/>
+				</label>
+				<label class="cl-field">
+					Pronouns
+					<input
+						bind:value={draft.pronouns}
+						type="text"
+						list="cl-pronouns"
+						autocomplete="off"
+						maxlength="30"
+						placeholder="e.g. she/her"
+					/>
+				</label>
+				<datalist id="cl-pronouns">
+					<option value="she/her"></option>
+					<option value="he/him"></option>
+					<option value="they/them"></option>
+					<option value="she/they"></option>
+					<option value="he/they"></option>
+					<option value="it/its"></option>
+					<option value="xe/xem"></option>
+					<option value="any pronouns"></option>
+				</datalist>
+				<label class="cl-field">
+					Nicknames <span class="cl-hint">(commas between)</span>
+					<input
+						bind:value={draft.nicknames}
+						type="text"
+						autocomplete="off"
+						maxlength="200"
+						placeholder="e.g. T, Teddy"
+					/>
+				</label>
+				<label class="cl-field">
+					Note
+					<textarea
+						bind:value={draft.note}
+						rows="2"
+						maxlength="300"
+						placeholder="e.g. narrator's cousin, hates boats"
+					></textarea>
+				</label>
+				<fieldset class="cl-field">
+					<legend>Color</legend>
+					<div class="cl-swatches">
+						{#each COLOR_KEYS as key (key)}
+							<label title={COLORS[key].name}>
+								<input
+									type="radio"
+									name="cl-color"
+									value={key}
+									bind:group={draft.color}
+									aria-label={COLORS[key].name}
+								/>
+								<span style:background={COLORS[key].bg} style:border-color={COLORS[key].edge}
+								></span>
+							</label>
+						{/each}
+					</div>
+				</fieldset>
+				{#if editingPerson && editingLinks.length}
+					<div class="cl-conn">
+						<div class="cl-conn-head">Connections</div>
+						<ul>
+							{#each editingLinks as l (l.id)}
+								{@const text = relationText(l, editingPerson.id, nameOf)}
+								<li>
+									{@render mini(l.type)}
+									<span>{text}</span>
+									<button
+										type="button"
+										class="cl-x"
+										aria-label="Remove: {text}"
+										onclick={() => removeLink(l.id)}>×</button
+									>
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/if}
+				<div class="cl-dlg-foot">
+					{#if editingPerson}
+						<button type="button" class="cl-danger" onclick={deleteEditing}>Delete</button>
+					{/if}
+					<span class="cl-spacer"></span>
+					<button type="button" onclick={() => dlg?.close()}>Cancel</button>
+					<button type="submit" class="cl-primary">Save</button>
+				</div>
+			</form>
+		</dialog>
+
+		<input
+			type="file"
+			accept="application/json,.json"
+			hidden
+			bind:this={fileInput}
+			onchange={onFile}
+		/>
+	</div>
+{/if}
 
 <style>
+	/* ---------- phone strip ---------- */
+	.cl-strip {
+		flex: 1;
+		height: 100%;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 0 10px;
+		overflow-x: auto;
+		scrollbar-width: none;
+		font-family: system-ui, sans-serif;
+	}
+	.cl-strip::-webkit-scrollbar {
+		display: none;
+	}
+	.cl-chip {
+		flex: none;
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+		padding: 6px 11px;
+		border: 1.5px solid;
+		border-radius: 99px;
+		color: #2b2633;
+		font: inherit;
+		font-size: 13px;
+		line-height: 1.2;
+		cursor: pointer;
+	}
+	.cl-chip-name {
+		font-weight: 650;
+	}
+	.cl-chip-pron {
+		font-size: 11.5px;
+		color: #4a4553;
+	}
+	.cl-strip-note,
+	.cl-strip-empty {
+		color: var(--reader-muted);
+		font-size: 13px;
+	}
+	.cl-strip-empty {
+		font: inherit;
+		font-size: 13px;
+		padding: 6px 4px;
+		border: 0;
+		background: none;
+		cursor: pointer;
+		text-align: left;
+	}
 	/* Board colors follow Reliquary's theme; character cards keep their
 	   pastels with dark text in every theme, like the extension. */
 	.cl {
