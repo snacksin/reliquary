@@ -275,8 +275,11 @@
 	   chapter nav) reflow into the space left of it, and the fixed ☰ and its
 	   panel move left of the drawer too. Phones with the strip: bottom
 	   padding so the last lines can scroll clear of it. */
-	:global(body.plugin-docked) {
-		padding-right: 420px;
+	/* 420px drawer + 56px so the ☰ (moved to 436px from the right, 40px
+	   wide) sits in the gutter, never on the text. `html body` outranks
+	   PluginButtons' symmetric gutter rule. */
+	:global(html body.plugin-docked) {
+		padding-right: 476px;
 	}
 	/* SettingsPanel.svelte's fixed ☰ button and its popover. */
 	:global(body.plugin-docked .hamburger),

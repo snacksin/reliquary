@@ -26,6 +26,23 @@
 	const shown = $derived(plugins.filter((p) => p.readerPanel && isEnabled(p, switches)));
 	const openPlugin = $derived(shown.find((p) => p.id === openId) ?? null);
 
+	// The plugin buttons widen the fixed top-left cluster (← + buttons), so
+	// on desktop the page keeps a side gutter wider than it: a wide reader
+	// column (or one squeezed by the docked drawer) can then never scroll
+	// under the buttons. Symmetric, so the column stays centred. Text starts
+	// at gutter + the reader's own 40px padding; the cluster ends at
+	// 56px + 48px per button, so gutter = 32 + 48n keeps a 16px gap.
+	$effect(() => {
+		if (!shown.length) return;
+		const body = document.body;
+		body.classList.add('plugin-buttons');
+		body.style.setProperty('--plugin-gutter', `${32 + shown.length * 48}px`);
+		return () => {
+			body.classList.remove('plugin-buttons');
+			body.style.removeProperty('--plugin-gutter');
+		};
+	});
+
 	onMount(() => {
 		try {
 			openId = localStorage.getItem(DRAWER_KEY) || null;
@@ -108,5 +125,13 @@
 	.plugin-button:focus-visible {
 		outline: 2px solid var(--reader-accent);
 		outline-offset: 2px;
+	}
+	/* See the gutter $effect above. Desktop only: phones keep the reader's
+	   own layout. PluginDrawer's docked rule overrides the right side. */
+	@media (min-width: 901px) {
+		:global(body.plugin-buttons) {
+			padding-left: var(--plugin-gutter);
+			padding-right: var(--plugin-gutter);
+		}
 	}
 </style>
