@@ -11,7 +11,7 @@ export const GET: RequestHandler = ({ params }) => {
 			`SELECT
 			   w.id, w.title, w.author, w.summary, w.chapter_count, w.word_count,
 			   w.favorited_at, w.trashed_at, w.read_at, w.chapters_updated_at, w.cover_path, w.skin_path,
-			   w.source,
+			   w.source, w.source_url,
 			   rp.last_chapter, rp.last_scroll_y, rp.last_scroll_permille,
 			   rp.max_read_chapter AS last_max_read_chapter,
 			   rp.dismissed_at AS last_dismissed_at,
@@ -71,6 +71,7 @@ export const GET: RequestHandler = ({ params }) => {
 				cover_path: string | null;
 				skin_path: string | null;
 				source: string | null;
+				source_url: string | null;
 		  }
 		| undefined;
 
@@ -128,6 +129,10 @@ export const GET: RequestHandler = ({ params }) => {
 		// "Creator's style" paste box to AO3-source works (the only place a
 		// live #workskin block exists to copy from).
 		source: row.source,
+		// Plugins (2026-12-02): the canonical AO3 link, detail feed only —
+		// lets the Cast List plugin match board files to this fic by AO3
+		// work number. Null for sources without one.
+		source_url: row.source_url,
 		chapters_updated_at: row.chapters_updated_at,
 		has_history: hasHistory,
 		last_read:

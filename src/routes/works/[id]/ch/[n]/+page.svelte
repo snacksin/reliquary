@@ -168,7 +168,14 @@
 
 <svelte:head><title>Reliquary</title></svelte:head>
 
-<Reader html={data.html} workId={data.workId} hasSkin={data.hasSkin} />
+<Reader
+	html={data.html}
+	workId={data.workId}
+	hasSkin={data.hasSkin}
+	title={data.title}
+	sourceUrl={data.sourceUrl}
+	chapter={data.chapterNumber}
+/>
 
 {#if hasPrev || hasNext || prevParts.length > 0 || nextParts.length > 0}
 	<nav class="chapter-nav" aria-label="Chapter navigation">

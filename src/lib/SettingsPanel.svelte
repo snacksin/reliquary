@@ -182,6 +182,7 @@
 			-->
 			<nav class="panel-nav">
 				<a href="/tags" onclick={() => (open = false)}>Manage tags →</a>
+				<a href="/plugins" onclick={() => (open = false)}>Plugins →</a>
 				<a href="/trash" onclick={() => (open = false)}>Trash →</a>
 				<!-- Always visible — /setup is the LAN-password management
 				     page (set when unset; change/remove when set). -->

@@ -1,16 +1,25 @@
 import type { PageLoad } from './$types';
 import { error } from '@sveltejs/kit';
-import { getPrefaceHtml, getWorkSeries } from '$lib/api';
+import { getPrefaceHtml, getWork, getWorkSeries } from '$lib/api';
 
 export const load: PageLoad = async ({ params, fetch }) => {
 	try {
 		// Series Pages Part 1: the preface "Part N of …" cross-link section.
 		// A failed series fetch shouldn't 404 the preface, so it's tolerated.
-		const [html, series] = await Promise.all([
+		// Plugins (2026-12-02): work info for plugin reader panels — also
+		// tolerated, so a failed detail fetch never 404s the preface.
+		const [html, series, work] = await Promise.all([
 			getPrefaceHtml(params.id, fetch),
-			getWorkSeries(params.id, fetch).catch(() => [])
+			getWorkSeries(params.id, fetch).catch(() => []),
+			getWork(params.id, fetch).catch(() => null)
 		]);
-		return { html, workId: params.id, series };
+		return {
+			html,
+			workId: params.id,
+			series,
+			title: work?.title ?? '',
+			sourceUrl: work?.source_url ?? null
+		};
 	} catch (e) {
 		// Error hygiene: re-throw SvelteKit errors/redirects untouched
 		// (preserves real statuses), but never promote a caught message

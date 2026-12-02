@@ -21,6 +21,9 @@ export const load: PageLoad = async ({ params, fetch }) => {
 			chapterCount: work.chapter_count,
 			// WS Part 2: creator-skin presence for the reader's #workskin link.
 			hasSkin: work.has_skin ?? false,
+			// Plugins (2026-12-02): work info for plugin reader panels.
+			title: work.title,
+			sourceUrl: work.source_url ?? null,
 			seriesNav
 		};
 	} catch (e) {

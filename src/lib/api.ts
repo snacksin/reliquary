@@ -393,6 +393,8 @@ export type WorkDetail = Work & {
 	}[];
 	/** Manual tags (2026-11-09): hand-added AO3-category tags, detail feed only. */
 	manual_tags?: ManualTag[];
+	/** Plugins (2026-12-02): canonical source link (AO3 works link when known), detail feed only. */
+	source_url?: string | null;
 };
 
 export async function getWork(id: string, fetch: Fetch): Promise<WorkDetail> {
@@ -1249,6 +1251,75 @@ export async function removePassword(currentPassword: string, fetch: Fetch): Pro
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ currentPassword })
 	});
+	if (!res.ok) throw new Error(await extractError(res));
+}
+
+// ─── Plugins (2026-12-02) ───────────────────────────────────────────
+
+/** Flipped plugin switches, `{ [pluginId]: enabled }`. Unlisted = plugin default. */
+export async function getPluginSwitches(fetch: Fetch): Promise<Record<string, boolean>> {
+	const res = await fetch('/api/plugins');
+	if (!res.ok) throw new Error(await extractError(res));
+	return res.json();
+}
+
+export async function setPluginEnabled(
+	pluginId: string,
+	enabled: boolean,
+	fetch: Fetch
+): Promise<void> {
+	const res = await fetch(`/api/plugins/${pluginId}`, {
+		method: 'PUT',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ enabled })
+	});
+	if (!res.ok) throw new Error(await extractError(res));
+}
+
+const pluginDataUrl = (pluginId: string, workId: string, key: string) =>
+	`/api/plugins/${pluginId}/works/${workId}/data/${key}`;
+
+/** A plugin's stored value for one work, or null when nothing is stored. */
+export async function getPluginValue<T>(
+	pluginId: string,
+	workId: string,
+	key: string,
+	fetch: Fetch
+): Promise<T | null> {
+	const res = await fetch(pluginDataUrl(pluginId, workId, key));
+	if (!res.ok) throw new Error(await extractError(res));
+	return ((await res.json()) as { value: T | null }).value;
+}
+
+/**
+ * Store a plugin value. Small bodies go out with `keepalive` so a save
+ * fired while the page is closing (pagehide) still reaches the server
+ * (browsers cap keepalive bodies at 64 KB).
+ */
+export async function setPluginValue(
+	pluginId: string,
+	workId: string,
+	key: string,
+	value: unknown,
+	fetch: Fetch
+): Promise<void> {
+	const body = JSON.stringify({ value });
+	const res = await fetch(pluginDataUrl(pluginId, workId, key), {
+		method: 'PUT',
+		headers: { 'content-type': 'application/json' },
+		body,
+		keepalive: body.length < 60_000
+	});
+	if (!res.ok) throw new Error(await extractError(res));
+}
+
+export async function deletePluginValue(
+	pluginId: string,
+	workId: string,
+	key: string,
+	fetch: Fetch
+): Promise<void> {
+	const res = await fetch(pluginDataUrl(pluginId, workId, key), { method: 'DELETE' });
 	if (!res.ok) throw new Error(await extractError(res));
 }
 
