@@ -7,4 +7,4 @@
 
 <svelte:head><title>Reliquary — End notes</title></svelte:head>
 
-<Reader html={data.html} workId={data.workId} />
+<Reader html={data.html} workId={data.workId} title={data.title} sourceUrl={data.sourceUrl} />

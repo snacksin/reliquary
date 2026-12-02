@@ -1,11 +1,26 @@
 <script lang="ts">
 	import { skinsPref } from '$lib/prefs.svelte';
+	import PluginButtons from '$lib/plugins/PluginButtons.svelte';
 
 	let {
 		html,
 		workId,
-		hasSkin = false
-	}: { html: string; workId: string; hasSkin?: boolean } = $props();
+		hasSkin = false,
+		title = '',
+		sourceUrl = null,
+		chapter = null
+	}: {
+		html: string;
+		workId: string;
+		hasSkin?: boolean;
+		/** Plugins (2026-12-02): work info handed to plugin reader panels. */
+		title?: string;
+		sourceUrl?: string | null;
+		/** The chapter being read; null on preface / afterword. */
+		chapter?: number | null;
+	} = $props();
+
+	const pluginWork = $derived({ id: workId, title, sourceUrl });
 
 	// Code Health 1.5: skins are gated by the GLOBAL "Hide creator's styles"
 	// pref (supersedes the WS per-fic toggle). Skins ON by default in ALL
@@ -57,6 +72,10 @@
 <a class="back-to-detail" href="/works/{workId}" aria-label="Back to work details">
 	<span aria-hidden="true">←</span>
 </a>
+
+<!-- Plugins (2026-12-02): reader buttons for switched-on plugins sit in a
+     row beside ←; each opens its plugin in a side drawer. Client-only. -->
+<PluginButtons work={pluginWork} {chapter} />
 
 <article class="reader">
 	{#if skinHidden}

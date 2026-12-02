@@ -18,7 +18,7 @@
 	</nav>
 {/if}
 
-<Reader html={data.html} workId={data.workId} />
+<Reader html={data.html} workId={data.workId} title={data.title} sourceUrl={data.sourceUrl} />
 
 <style>
 	/* Series cross-links sit above the rendered preface, centered to the
