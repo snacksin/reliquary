@@ -47,6 +47,10 @@
 	// already decides. Keep the key in sync with skinsPref in prefs.svelte.ts.
 	// (Concatenated closer so the literal never contains "</script"— that
 	// sequence would terminate this component's script block during parse.)
+	// ⚠️ The page CSP allows this script by its sha256 (svelte.config.js →
+	// kit.csp). Edit a single character here and update that hash too.
+	// Note: Svelte's {@html} can't stamp Kit's per-response nonce, hence
+	// the hash.
 	const SKIN_GATE =
 		`<script>try{if(localStorage.getItem('prefs:reader:skins')==='hide')` +
 		`{var l=document.getElementById('skin-css');if(l)l.disabled=true}}catch(e){}</` +
@@ -161,9 +165,14 @@
 		text-align: center;
 		margin: 1em 0;
 	}
+	/* contain: layout (safety pass, 2026-12-04) makes #workskin the box
+	   that position:fixed content is measured against, so a fic's inline
+	   style="position:fixed; inset:0" stays inside the fic column instead
+	   of covering ←, ☰ or the plugin buttons. */
 	#workskin {
 		position: relative;
 		isolation: isolate;
+		contain: layout;
 	}
 	/* Hidden-skin reminder — accent border + light accent tint (the
 	   personal-tag chip language), so it reads as a notice in all three

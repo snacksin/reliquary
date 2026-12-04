@@ -8,9 +8,17 @@ node_modules
 /.svelte-kit
 /build
 
-# Data
+# Data — the live library and every copy of it. NEVER commit any of it:
+# the repo is public, and the DB holds the password hash, sessions and
+# notes. (Unanchored `data/` once hid a route folder from git — keep these
+# anchored to the repo root.)
 /data/
+/data.bak-*/
+/reliquary.db*
 *.db
+*.db-wal
+*.db-shm
+*.db.*
 
 # Claude Code local config
 .claude/

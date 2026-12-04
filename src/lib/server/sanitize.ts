@@ -20,7 +20,8 @@ import createDOMPurify from 'dompurify';
  * never call setConfig() and register no hooks, so there is no
  * cross-request config bleed.
  *
- * Config: pure DOMPurify defaults, deliberately. Defaults keep everything
+ * Config: DOMPurify defaults plus FIC_CONFIG's short forbid list (below).
+ * Defaults keep everything
  * fic HTML needs — <details>/<summary> folds, class and style attributes,
  * <img> with app-relative srcs, links — and strip <script>, on* handlers,
  * and javascript: URLs. Known accepted loss (Allie's tripwire): `target`
@@ -35,6 +36,23 @@ import createDOMPurify from 'dompurify';
  * endpoint's comment promised.
  */
 const purify = createDOMPurify(new JSDOM('').window);
+
+/**
+ * Safety pass (2026-12-04): defaults minus what a hostile fic could use
+ * against the app itself. Passed PER CALL (never setConfig), so the
+ * no-bleed property above holds.
+ *  - <style>: DOMPurify keeps a <style> that isn't the first thing in the
+ *    fragment, and that CSS is page-wide: it would sidestep the #workskin
+ *    scoper and the "Hide creator's styles" switch. Creator CSS has its
+ *    own sanitized path (skin.ts); fic text never needs <style>.
+ *  - forms and controls (+ action/formaction): a fic could draw a fake
+ *    "enter your password" box that posts somewhere else. AO3 strips all
+ *    of these from work text, so no real fic loses anything.
+ */
+const FIC_CONFIG = {
+	FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'option', 'datalist'],
+	FORBID_ATTR: ['action', 'formaction']
+};
 
 // FAIL CLOSED at init: when DOMPurify considers its environment
 // unsupported, sanitize() RETURNS THE DIRTY INPUT UNCHANGED (fail-open by
@@ -56,5 +74,5 @@ if (!purify.isSupported) {
  * internal failure propagates to a 500 with no fic HTML in the body.
  */
 export function sanitizeFicHtml(html: string): string {
-	return purify.sanitize(html);
+	return purify.sanitize(html, FIC_CONFIG);
 }

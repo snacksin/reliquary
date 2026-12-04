@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFile, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, posix } from 'node:path';
+import { assertSafeZip } from './zipguard';
 
 export type ChapterKind = 'preface' | 'summary' | 'chapter' | 'afterword';
 
@@ -900,6 +901,9 @@ export function fillEncodedTocTitles<T extends { href?: string; title?: string }
 }
 
 export async function parseEpub(buffer: Buffer, workId: string): Promise<ParsedEpub> {
+	// Refuse zip bombs before epub2 inflates anything (zipguard.ts). The
+	// throw becomes ingest's usual 'Invalid EPUB file'.
+	assertSafeZip(buffer);
 	const tmpPath = join(tmpdir(), `reliquary-epub-${randomUUID()}.epub`);
 	await writeFile(tmpPath, buffer);
 
