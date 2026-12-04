@@ -10,7 +10,7 @@
 	 */
 </script>
 
-<svelte:head><title>Reliquary — {page.status}</title></svelte:head>
+<svelte:head><title>{page.status} — Reliquary</title></svelte:head>
 
 <main class="error-page">
 	<h1>{page.status}</h1>

@@ -1,6 +1,7 @@
 import type { PageLoad } from './$types';
 import { redirect } from '@sveltejs/kit';
 import { getAuthStatus } from '$lib/api';
+import { pageError } from '$lib/loadError';
 
 /**
  * M2.2 Step 2: the login page only exists while the gate is on and the
@@ -9,7 +10,7 @@ import { getAuthStatus } from '$lib/api';
  * those states; this covers direct visits.
  */
 export const load: PageLoad = async ({ fetch }) => {
-	const status = await getAuthStatus(fetch);
+	const status = await getAuthStatus(fetch).catch((e) => pageError(e, 'not found'));
 	if (!status.passwordSet || status.authed) {
 		redirect(303, '/');
 	}

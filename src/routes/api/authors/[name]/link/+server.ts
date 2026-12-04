@@ -1,7 +1,8 @@
 import type { RequestHandler } from './$types';
 import { error } from '@sveltejs/kit';
 import { getDb } from '$lib/server/db';
-import { authorKeyExists, linkAuthor, unlinkAuthor } from '$lib/server/authors';
+import { AuthorLinkError, authorKeyExists, linkAuthor, unlinkAuthor } from '$lib/server/authors';
+import { readJsonObject } from '$lib/server/http';
 
 /**
  * Author links (2026-11-07): one writer under two bylines — usually a
@@ -14,13 +15,7 @@ import { authorKeyExists, linkAuthor, unlinkAuthor } from '$lib/server/authors';
  */
 
 async function readField(request: Request, field: string): Promise<string> {
-	let body: unknown;
-	try {
-		body = await request.json();
-	} catch {
-		throw error(400, 'invalid JSON body');
-	}
-	const value = (body as Record<string, unknown>)?.[field];
+	const value = (await readJsonObject(request))[field];
 	if (typeof value !== 'string' || value.trim() === '') throw error(400, `${field} is required`);
 	return value;
 }
@@ -36,7 +31,10 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	try {
 		linkAuthor(db, params.name, target);
 	} catch (e) {
-		throw error(400, e instanceof Error ? e.message : 'could not link');
+		// Only linkAuthor's own refusals are written for the user; anything
+		// else (a database error) is rethrown and stays a generic 500.
+		if (e instanceof AuthorLinkError) throw error(400, e.message);
+		throw e;
 	}
 	return new Response(null, { status: 204 });
 };
@@ -53,7 +51,8 @@ export const DELETE: RequestHandler = async ({ params, request }) => {
 	try {
 		unlinkAuthor(db, params.name, alias);
 	} catch (e) {
-		throw error(400, e instanceof Error ? e.message : 'could not unlink');
+		if (e instanceof AuthorLinkError) throw error(400, e.message);
+		throw e;
 	}
 	return new Response(null, { status: 204 });
 };

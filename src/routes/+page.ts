@@ -1,5 +1,6 @@
 import type { PageLoad } from './$types';
 import { listWorks, getShelves, getTags, getPersonalTags, type FilterCategory } from '$lib/api';
+import { pageError } from '$lib/loadError';
 
 /**
  * Parse the `tags` query param (comma-separated tag IDs). Same shape as
@@ -114,7 +115,7 @@ export const load: PageLoad = async ({ fetch, url }) => {
 			fav: favOnly,
 			hideRead
 		})
-	]);
+	]).catch((e) => pageError(e, 'not found'));
 
 	return {
 		shelfWorks: shelves.works,

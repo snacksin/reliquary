@@ -1,6 +1,7 @@
 import type { RequestHandler } from './$types';
 import { json, error } from '@sveltejs/kit';
 import { getDb } from '$lib/server/db';
+import { readJsonObject } from '$lib/server/http';
 import { authorKeyExists } from '$lib/server/authors';
 
 /**
@@ -40,13 +41,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	const db = getDb();
 	if (!authorKeyExists(db, params.name)) throw error(404, 'author not found');
 
-	let body: unknown;
-	try {
-		body = await request.json();
-	} catch {
-		throw error(400, 'invalid JSON body');
-	}
-	const raw = (body as { name?: unknown })?.name;
+	const raw = (await readJsonObject(request)).name;
 	if (typeof raw !== 'string') throw error(400, 'name must be a string');
 	const name = raw.trim();
 	if (name.length === 0) throw error(400, 'name must not be empty');
@@ -80,13 +75,7 @@ export const DELETE: RequestHandler = async ({ params, request }) => {
 	const db = getDb();
 	if (!authorKeyExists(db, params.name)) throw error(404, 'author not found');
 
-	let body: unknown;
-	try {
-		body = await request.json();
-	} catch {
-		throw error(400, 'invalid JSON body');
-	}
-	const id = (body as { id?: unknown })?.id;
+	const id = (await readJsonObject(request)).id;
 	if (typeof id !== 'number' || !Number.isInteger(id)) throw error(400, 'id must be an integer');
 
 	db.prepare('DELETE FROM author_tag_links WHERE author_name = ? AND author_tag_id = ?').run(

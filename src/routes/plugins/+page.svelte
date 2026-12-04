@@ -31,7 +31,7 @@
 	}
 </script>
 
-<svelte:head><title>Reliquary — Plugins</title></svelte:head>
+<svelte:head><title>Plugins — Reliquary</title></svelte:head>
 
 <main class="plugins-page">
 	<header>
@@ -114,8 +114,8 @@
 		margin: 0 0 1rem;
 		padding: 0.5rem 0.75rem;
 		background: var(--reader-card-bg);
-		border-left: 3px solid #b00;
-		color: #b00;
+		border-left: 3px solid var(--reader-danger);
+		color: var(--reader-danger);
 		font-size: 0.85rem;
 	}
 	.empty-state {

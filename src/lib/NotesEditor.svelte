@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { marked } from 'marked';
 	import DOMPurify from 'dompurify';
-	import { browser } from '$app/environment';
 	import { saveNote } from '$lib/api';
 
 	/**
@@ -15,10 +14,13 @@
 	 * The note is parsed (marked) and SANITIZED (DOMPurify) before `{@html}` —
 	 * it's user input rendered as HTML. DOMPurify needs a DOM, so the render
 	 * runs only in the browser; SSR shows the raw markdown as escaped text
-	 * (never unsanitized HTML) until hydration swaps in the sanitized render.
+	 * (never unsanitized HTML) until the sanitized render swaps in. The swap
+	 * waits for onMount (not just `browser`), so hydration's first client
+	 * render takes the same {#if} branch the server did — no mismatch.
 	 */
 	type Props = { workId: string; note: string | null };
 	let { workId, note }: Props = $props();
+	const uid = $props.id();
 
 	// svelte-ignore state_referenced_locally
 	let baseline = $state(note ?? '');
@@ -27,9 +29,14 @@
 	let saving = $state(false);
 	let error = $state<string | null>(null);
 
+	let mounted = $state(false);
+	onMount(() => {
+		mounted = true;
+	});
+
 	const hasNote = $derived(baseline.trim() !== '');
 	const rendered = $derived(
-		browser && hasNote ? DOMPurify.sanitize(marked.parse(baseline, { async: false })) : ''
+		mounted && hasNote ? DOMPurify.sanitize(marked.parse(baseline, { async: false })) : ''
 	);
 
 	function startEdit() {
@@ -116,7 +123,7 @@
 </script>
 
 <section class="notes">
-	<h2>Notes</h2>
+	<h2 id="{uid}-heading">Notes</h2>
 	{#if editing}
 		<div class="md-toolbar" role="toolbar" aria-label="Formatting">
 			<button
@@ -160,6 +167,7 @@
 		</div>
 		<textarea
 			class="note-editor"
+			aria-labelledby="{uid}-heading"
 			bind:this={textareaEl}
 			bind:value={draft}
 			placeholder="Write a note in markdown — your thoughts, content notes, where to pick up…"
@@ -341,7 +349,7 @@
 		border-color: var(--reader-accent);
 	}
 	.error {
-		color: #b00;
+		color: var(--reader-danger);
 		font-size: 0.85rem;
 		margin: 0.4rem 0 0;
 	}

@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
+	import { tick } from 'svelte';
 	import { getAuthStatus, logout } from '$lib/api';
 	import { themeStore, THEMES, type Theme } from '$lib/theme.svelte';
 	import {
@@ -38,14 +39,47 @@
 	// "Log out" control shows.
 	let gateOn = $state(false);
 
-	function toggle() {
+	async function toggle() {
 		open = !open;
 		if (open) {
 			getAuthStatus(fetch)
 				.then((s) => (gateOn = s.passwordSet))
 				.catch(() => (gateOn = false));
+			// Move focus into the panel (the checked theme radio — the first
+			// control) so keyboard and screen-reader users land in it.
+			await tick();
+			panelEl?.querySelector<HTMLElement>('input:checked, input, select, a[href], button')?.focus();
 		}
 	}
+
+	/** Close and hand focus back to ☰ (keyboard dismissals). */
+	function closeToButton() {
+		open = false;
+		buttonEl?.focus();
+	}
+
+	// Back/forward (or any navigation) closes the panel — it used to stay
+	// open over the next page. The nav links below also close it on click.
+	afterNavigate(() => {
+		open = false;
+	});
+
+	// Esc closes, focus back to ☰. Capture phase on window so this runs
+	// before the plugin drawer's own window Esc handler (which skips events
+	// already handled — defaultPrevented): with both open, the first Esc
+	// closes the panel only. Mirrors PluginDrawer's checks: leave Esc alone
+	// if someone else already handled it or a modal <dialog> is open.
+	$effect(() => {
+		if (!open) return;
+		function onKeydown(e: KeyboardEvent) {
+			if (e.key !== 'Escape' || e.defaultPrevented) return;
+			if (document.querySelector('dialog[open]')) return;
+			e.preventDefault();
+			closeToButton();
+		}
+		window.addEventListener('keydown', onKeydown, true);
+		return () => window.removeEventListener('keydown', onKeydown, true);
+	});
 
 	async function handleLogout() {
 		open = false;
@@ -86,13 +120,20 @@
 	type="button"
 	aria-label="Reader settings"
 	aria-expanded={open}
+	aria-controls={open ? 'reader-settings-panel' : undefined}
 	onclick={toggle}
 >
 	<span aria-hidden="true">☰</span>
 </button>
 
 {#if open}
-	<div bind:this={panelEl} class="panel" role="dialog" aria-label="Reader settings">
+	<div
+		bind:this={panelEl}
+		id="reader-settings-panel"
+		class="panel"
+		role="dialog"
+		aria-label="Reader settings"
+	>
 		<form>
 			<fieldset>
 				<legend>Theme</legend>

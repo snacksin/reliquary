@@ -255,7 +255,7 @@
 	}
 </script>
 
-<svelte:head><title>Reliquary — Unlock</title></svelte:head>
+<svelte:head><title>Unlock — Reliquary</title></svelte:head>
 
 <div class="login">
 	<canvas bind:this={canvasEl} class="sparkles"></canvas>

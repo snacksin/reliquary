@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
+	import { bulkUpload, type BulkProgress, type BulkResult } from '$lib/api';
 
 	/**
 	 * State machine for the bulk-upload flow:
@@ -11,73 +12,12 @@
 	 * aborted, server unreachable) doesn't get conflated with per-file
 	 * ingest errors (which arrive in the structured `done` message).
 	 */
-	type Progress = { current: number; total: number; filename: string };
-	type BulkResult = {
-		uploaded: { work_id: string; filename: string }[];
-		skipped: { filename: string; reason: string }[];
-		failed: { filename: string; reason: string }[];
-	};
-
 	let fileInput: HTMLInputElement | undefined = $state();
 	let uploadState = $state<'idle' | 'uploading' | 'done'>('idle');
-	let progress = $state<Progress | null>(null);
+	let progress = $state<BulkProgress | null>(null);
 	let result = $state<BulkResult | null>(null);
 	let errorMsg = $state<string | null>(null);
 	let showDetails = $state(false);
-
-	/**
-	 * Stream the NDJSON response, accumulating messages into UI state.
-	 * Each chunk may contain partial lines, so we buffer until newlines
-	 * to keep JSON.parse happy. The `{ stream: true }` decode handles
-	 * multi-byte UTF-8 sequences that span chunk boundaries.
-	 */
-	async function consumeStream(body: ReadableStream<Uint8Array>) {
-		const reader = body.getReader();
-		const decoder = new TextDecoder();
-		let buf = '';
-		try {
-			while (true) {
-				const { done, value } = await reader.read();
-				if (done) break;
-				buf += decoder.decode(value, { stream: true });
-				let nl: number;
-				while ((nl = buf.indexOf('\n')) >= 0) {
-					const line = buf.slice(0, nl).trim();
-					buf = buf.slice(nl + 1);
-					if (!line) continue;
-					let msg: unknown;
-					try {
-						msg = JSON.parse(line);
-					} catch {
-						console.error('[bulk-upload] bad NDJSON line:', line);
-						continue;
-					}
-					if (
-						msg &&
-						typeof msg === 'object' &&
-						'type' in msg &&
-						(msg as { type: string }).type === 'progress'
-					) {
-						progress = msg as unknown as Progress;
-					} else if (
-						msg &&
-						typeof msg === 'object' &&
-						'type' in msg &&
-						(msg as { type: string }).type === 'done'
-					) {
-						const done = msg as unknown as Partial<BulkResult>;
-						result = {
-							uploaded: done.uploaded ?? [],
-							skipped: done.skipped ?? [],
-							failed: done.failed ?? []
-						};
-					}
-				}
-			}
-		} finally {
-			reader.releaseLock();
-		}
-	}
 
 	async function handleFiles(files: File[]) {
 		if (files.length === 0) return;
@@ -87,34 +27,21 @@
 		errorMsg = null;
 		showDetails = false;
 
-		const fd = new FormData();
-		for (const f of files) fd.append('file', f);
-
 		try {
-			const res = await fetch('/api/bulk-upload', { method: 'POST', body: fd });
-			if (!res.ok) {
-				// Read the body ONCE as text, then try JSON — a non-JSON error
-				// body (Kit's old bare-text CSRF 403 was the blind case behind
-				// #97's finding) still surfaces instead of a mute
-				// "Server returned N". Capped like api.ts's extractError.
-				let detail = '';
-				try {
-					const raw = await res.text();
-					try {
-						const body = JSON.parse(raw);
-						if (typeof body?.message === 'string') detail = body.message;
-					} catch {
-						detail = raw.slice(0, 200);
+			// The NDJSON stream (progress ticks + the final summary) is read
+			// by api.ts's bulkUpload; a refused request (too large, logged
+			// out) rejects with the server's message.
+			await bulkUpload(
+				files,
+				(msg) => {
+					if (msg.type === 'progress') {
+						progress = { current: msg.current, total: msg.total, filename: msg.filename };
+					} else {
+						result = { uploaded: msg.uploaded, skipped: msg.skipped, failed: msg.failed };
 					}
-				} catch {
-					// unreadable body — fall through to the status line
-				}
-				throw new Error(detail || `Server returned ${res.status}`);
-			}
-			if (!res.body) {
-				throw new Error('Empty response from server');
-			}
-			await consumeStream(res.body);
+				},
+				fetch
+			);
 			uploadState = 'done';
 		} catch (e) {
 			uploadState = 'done';
@@ -296,7 +223,7 @@
 	}
 	.error {
 		flex-basis: 100%;
-		color: #b00;
+		color: var(--reader-danger);
 		font-size: 0.85rem;
 		margin: 0.25rem 0 0;
 	}

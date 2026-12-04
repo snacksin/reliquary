@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { FilterCategory, PersonalTagVocabItem, TagGroups } from '$lib/api';
@@ -80,8 +81,8 @@
 	}
 
 	/**
-	 * Per-category expand state. Hydrated from localStorage on first
-	 * client render via the $effect below; defaults to all collapsed
+	 * Per-category expand state. Hydrated from localStorage once on mount
+	 * (below); defaults to all collapsed
 	 * (seven open sections at once is visually overwhelming). Each
 	 * toggle writes back to localStorage so the layout sticks across
 	 * reloads.
@@ -97,8 +98,10 @@
 		personal: false
 	});
 
-	$effect(() => {
-		if (typeof window === 'undefined') return;
+	// onMount, not $effect: the old effect read `expanded` (the spread), so
+	// it re-ran after every expand toggle despite its "no reactive deps"
+	// comment — harmless only because localStorage then agreed.
+	onMount(() => {
 		const next = { ...expanded };
 		let changed = false;
 		for (const { key } of CATEGORIES) {
@@ -112,8 +115,7 @@
 			}
 		}
 		if (changed) expanded = next;
-		// Runs once on mount (no reactive deps inside) so this doesn't
-		// loop; the localStorage write path is the toggle handler.
+		// The localStorage write path is the toggle handler.
 	});
 
 	function toggleExpand(cat: FilterCategory) {

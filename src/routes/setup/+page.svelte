@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { changePassword, removePassword, setupPassword } from '$lib/api';
+	import ConfirmDialog from '$lib/ConfirmDialog.svelte';
 	import type { PageProps } from './$types';
 
 	/**
@@ -82,24 +83,11 @@
 	let removePw = $state('');
 	let removeError = $state<string | null>(null);
 	let removing = $state(false);
-	let removeDialog = $state<HTMLDialogElement | null>(null);
-	let removeCancelEl = $state<HTMLButtonElement | null>(null);
+	let removeOpen = $state(false);
 
 	function openRemove() {
 		removeError = null;
-		removeDialog?.showModal();
-		queueMicrotask(() => removeCancelEl?.focus());
-	}
-
-	function closeRemove() {
-		removeDialog?.close();
-	}
-
-	function removeKeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
-			e.preventDefault();
-			closeRemove();
-		}
+		removeOpen = true;
 	}
 
 	async function confirmRemove() {
@@ -107,10 +95,10 @@
 		removeError = null;
 		try {
 			await removePassword(removePw, fetch);
-			closeRemove();
+			removeOpen = false;
 			await goto('/');
 		} catch (err) {
-			closeRemove();
+			removeOpen = false;
 			removeError = err instanceof Error ? err.message : 'Could not remove password';
 		} finally {
 			removing = false;
@@ -118,7 +106,7 @@
 	}
 </script>
 
-<svelte:head><title>Reliquary — LAN password</title></svelte:head>
+<svelte:head><title>LAN password — Reliquary</title></svelte:head>
 
 <main class="setup-page">
 	<header>
@@ -235,21 +223,20 @@
 	{/if}
 </main>
 
-<dialog bind:this={removeDialog} class="confirm-dialog" onkeydown={removeKeydown}>
-	<h2>Turn the gate off?</h2>
+<ConfirmDialog
+	bind:open={removeOpen}
+	title="Turn the gate off?"
+	confirmLabel="Remove password"
+	busyLabel="Removing…"
+	danger
+	busy={removing}
+	onconfirm={confirmRemove}
+>
 	<p>
 		The LAN password will be removed. Reliquary opens to anyone on your wifi, and every logged-in
 		device is signed out. You can set a new password here any time.
 	</p>
-	<div class="dialog-actions">
-		<button type="button" class="secondary" bind:this={removeCancelEl} onclick={closeRemove}>
-			Cancel
-		</button>
-		<button type="button" class="dialog-danger" onclick={confirmRemove} disabled={removing}>
-			{removing ? 'Removing…' : 'Remove password'}
-		</button>
-	</div>
-</dialog>
+</ConfirmDialog>
 
 <style>
 	.setup-page {
@@ -305,8 +292,8 @@
 		margin: 0 0 1rem;
 		padding: 0.5rem 0.75rem;
 		background: var(--reader-card-bg);
-		border-left: 3px solid #b00;
-		color: #b00;
+		border-left: 3px solid var(--reader-danger);
+		color: var(--reader-danger);
 		font-size: 0.85rem;
 	}
 	.page-success {
@@ -363,51 +350,7 @@
 	}
 	button.danger {
 		background: transparent;
-		border-color: var(--reader-heart);
-		color: var(--reader-heart);
-	}
-
-	.confirm-dialog {
-		max-width: 26rem;
-		padding: 1.25rem 1.5rem;
-		border: 1px solid var(--reader-border);
-		border-radius: 8px;
-		background: var(--reader-bg);
-		color: var(--reader-fg);
-		font-family: system-ui, sans-serif;
-	}
-	.confirm-dialog::backdrop {
-		background: rgba(0, 0, 0, 0.35);
-	}
-	.confirm-dialog h2 {
-		margin: 0 0 0.5rem;
-		font-size: 1.1rem;
-	}
-	.confirm-dialog p {
-		margin: 0 0 1rem;
-		font-size: 0.9rem;
-		line-height: 1.5;
-		color: var(--reader-muted);
-	}
-	.dialog-actions {
-		display: flex;
-		justify-content: flex-end;
-		gap: 0.5rem;
-	}
-	.dialog-actions button {
-		align-self: auto;
-	}
-	.dialog-actions .secondary {
-		background: transparent;
-		color: var(--reader-fg);
-		border: 1px solid var(--reader-border);
-	}
-	.dialog-actions .secondary:hover {
-		background: var(--reader-card-bg);
-	}
-	.dialog-actions .dialog-danger {
-		background: var(--reader-heart);
-		color: #fff;
-		border: 1px solid var(--reader-heart);
+		border-color: var(--reader-danger);
+		color: var(--reader-danger);
 	}
 </style>

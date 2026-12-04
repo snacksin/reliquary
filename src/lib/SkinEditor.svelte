@@ -18,6 +18,7 @@
 	 */
 	type Props = { workId: string; hasSkin: boolean };
 	let { workId, hasSkin }: Props = $props();
+	const uid = $props.id();
 
 	// svelte-ignore state_referenced_locally
 	let baseline = $state(hasSkin);
@@ -98,10 +99,11 @@
 </script>
 
 <section class="skin">
-	<h2>Creator's style</h2>
+	<h2 id="{uid}-heading">Creator's style</h2>
 	{#if editing}
 		<textarea
 			class="skin-editor"
+			aria-labelledby="{uid}-heading"
 			bind:value={draft}
 			spellcheck="false"
 			placeholder="On AO3: open the fic, click Entire Work, then right-click → View Page Source → select all → copy, and paste the whole page here. That brings over the creator's style AND the chapter formatting it needs (EPUBs lose the formatting). Pasting just the &lt;style&gt; block works too, but only for the style."
@@ -288,7 +290,7 @@
 		cursor: not-allowed;
 	}
 	.error {
-		color: #b00;
+		color: var(--reader-danger);
 		font-size: 0.85rem;
 		margin: 0.4rem 0 0;
 	}

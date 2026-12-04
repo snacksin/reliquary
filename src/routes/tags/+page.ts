@@ -1,5 +1,6 @@
 import type { PageLoad } from './$types';
 import { getAllTagAliasEdges, getTags } from '$lib/api';
+import { pageError } from '$lib/loadError';
 
 /**
  * The /tags management page wants:
@@ -15,6 +16,6 @@ export const load: PageLoad = async ({ fetch }) => {
 	const [tagGroups, edges] = await Promise.all([
 		getTags(fetch, { includeHidden: true }),
 		getAllTagAliasEdges(fetch)
-	]);
+	]).catch((e) => pageError(e, 'not found'));
 	return { tagGroups, edges };
 };

@@ -313,7 +313,7 @@
 		padding: 0 0.15rem;
 		border: 0;
 		background: none;
-		color: var(--reader-heart);
+		color: var(--reader-danger);
 		font: inherit;
 		text-decoration: underline;
 		cursor: pointer;
@@ -363,7 +363,7 @@
 		outline: none;
 	}
 	.menu .danger {
-		color: var(--reader-heart);
+		color: var(--reader-danger);
 	}
 	.menu hr {
 		border: 0;
@@ -409,7 +409,7 @@
 		line-height: 1.45;
 	}
 	.notice.error {
-		border-left-color: var(--reader-heart);
+		border-left-color: var(--reader-danger);
 	}
 	.notice span {
 		flex: 1;

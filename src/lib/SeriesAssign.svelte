@@ -6,6 +6,7 @@
 		type WorkSeriesLink,
 		type SeriesSummary
 	} from '$lib/api';
+	import Combobox from '$lib/Combobox.svelte';
 
 	type Props = {
 		workId: string;
@@ -89,7 +90,6 @@
 		pick = null;
 		cbQuery = '';
 		cbOpen = false;
-		cbActiveIndex = 0;
 		queueMicrotask(() => cbInputEl?.focus());
 	}
 	function closeAdd() {
@@ -124,13 +124,11 @@
 		}
 	}
 
-	// ─── Combobox (mirrors AuthorNotesTags) ─────────────────────────
+	// ─── Series picker (shared Combobox) ────────────────────────────
 	type CbItem = { kind: 'series'; series: SeriesSummary } | { kind: 'create'; name: string };
 	let cbQuery = $state('');
 	let cbOpen = $state(false);
-	let cbActiveIndex = $state(0);
 	let cbInputEl = $state<HTMLInputElement | null>(null);
-	let cbListEl = $state<HTMLUListElement | null>(null);
 
 	const cbItems = $derived.by((): CbItem[] => {
 		const q = cbQuery.trim().toLowerCase();
@@ -152,75 +150,7 @@
 			pick = { kind: 'create', name: item.name };
 			cbQuery = item.name;
 		}
-		cbOpen = false;
-		cbActiveIndex = 0;
 	}
-
-	function cbOnInput(e: Event) {
-		cbQuery = (e.target as HTMLInputElement).value;
-		pick = null; // typing invalidates a prior choice
-		cbActiveIndex = 0;
-		cbOpen = true;
-	}
-
-	function cbOnKeyDown(e: KeyboardEvent) {
-		const items = cbItems;
-		if (e.key === 'ArrowDown') {
-			e.preventDefault();
-			cbOpen = true;
-			cbActiveIndex = Math.min(cbActiveIndex + 1, items.length - 1);
-			scrollActiveIntoView();
-		} else if (e.key === 'ArrowUp') {
-			e.preventDefault();
-			cbOpen = true;
-			cbActiveIndex = Math.max(cbActiveIndex - 1, 0);
-			scrollActiveIntoView();
-		} else if (e.key === 'Enter') {
-			if (cbOpen && items[cbActiveIndex]) {
-				e.preventDefault();
-				pickItem(items[cbActiveIndex]);
-			}
-		} else if (e.key === 'Escape') {
-			e.preventDefault();
-			if (cbOpen) cbOpen = false;
-			else closeAdd();
-		} else if (e.key === 'Home') {
-			if (cbOpen) {
-				e.preventDefault();
-				cbActiveIndex = 0;
-				scrollActiveIntoView();
-			}
-		} else if (e.key === 'End') {
-			if (cbOpen) {
-				e.preventDefault();
-				cbActiveIndex = items.length - 1;
-				scrollActiveIntoView();
-			}
-		}
-	}
-
-	function scrollActiveIntoView() {
-		if (typeof window === 'undefined') return;
-		queueMicrotask(() => {
-			const li = cbListEl?.querySelector<HTMLLIElement>(`li[data-index="${cbActiveIndex}"]`);
-			li?.scrollIntoView({ block: 'nearest' });
-		});
-	}
-
-	function cbOnWindowMouseDown(e: MouseEvent) {
-		if (!cbOpen) return;
-		const target = e.target as Node | null;
-		if (!target) return;
-		const wrapper = cbInputEl?.closest('.combobox');
-		if (wrapper && wrapper.contains(target)) return;
-		cbOpen = false;
-	}
-
-	$effect(() => {
-		if (typeof window === 'undefined') return;
-		window.addEventListener('mousedown', cbOnWindowMouseDown);
-		return () => window.removeEventListener('mousedown', cbOnWindowMouseDown);
-	});
 </script>
 
 <div class="series-assign">
@@ -267,49 +197,30 @@
 
 	{#if addOpen}
 		<div class="add-form">
-			<div class="combobox">
-				<input
-					bind:this={cbInputEl}
-					type="text"
-					class="combobox-input"
+			<div class="cb-wrap">
+				<Combobox
+					items={cbItems}
+					key={(item) => (item.kind === 'series' ? `s${item.series.id}` : 'create')}
+					bind:query={cbQuery}
+					bind:open={cbOpen}
+					bind:inputEl={cbInputEl}
+					onpick={pickItem}
+					oninput={() => (pick = null)}
+					onescape={closeAdd}
 					placeholder="Search series or type a new name…"
-					autocomplete="off"
-					spellcheck="false"
-					role="combobox"
-					aria-expanded={cbOpen}
-					aria-autocomplete="list"
-					aria-controls="series-combobox-list"
-					bind:value={cbQuery}
-					oninput={cbOnInput}
-					onfocus={() => (cbOpen = true)}
-					onkeydown={cbOnKeyDown}
-				/>
-				{#if cbOpen && cbItems.length > 0}
-					<ul id="series-combobox-list" bind:this={cbListEl} class="combobox-list" role="listbox">
-						{#each cbItems as item, i (item.kind === 'series' ? `s${item.series.id}` : 'create')}
-							<li
-								class="combobox-option"
-								class:active={i === cbActiveIndex}
-								class:create={item.kind === 'create'}
-								role="option"
-								aria-selected={i === cbActiveIndex}
-								data-index={i}
-								onmousedown={(e) => {
-									e.preventDefault();
-									pickItem(item);
-								}}
-							>
-								{#if item.kind === 'series'}
-									<span class="opt-name">{item.series.name}</span>
-									<span class="opt-count">{item.series.part_count} parts</span>
-								{:else}
-									<span class="opt-name">Create “{item.name}”</span>
-									<span class="opt-count">new</span>
-								{/if}
-							</li>
-						{/each}
-					</ul>
-				{/if}
+					ariaLabel="Series"
+					size="md"
+				>
+					{#snippet option(item)}
+						{#if item.kind === 'series'}
+							<span class="opt-name">{item.series.name}</span>
+							<span class="opt-count">{item.series.part_count} parts</span>
+						{:else}
+							<span class="opt-name opt-create">Create “{item.name}”</span>
+							<span class="opt-count">new</span>
+						{/if}
+					{/snippet}
+				</Combobox>
 			</div>
 			<label class="part-field">
 				<span>Part</span>
@@ -407,14 +318,11 @@
 		border-radius: 6px;
 		background: var(--reader-card-bg);
 	}
-	.combobox {
-		position: relative;
+	.cb-wrap {
 		flex: 1 1 220px;
 		min-width: 180px;
 	}
-	.combobox-input,
 	.pos-input {
-		width: 100%;
 		box-sizing: border-box;
 		font: inherit;
 		font-size: 0.9rem;
@@ -424,53 +332,9 @@
 		background: var(--reader-bg);
 		color: var(--reader-fg);
 	}
-	.combobox-input::placeholder {
-		color: var(--reader-muted);
-		opacity: 0.7;
-	}
-	.combobox-input:focus,
 	.pos-input:focus {
 		outline: none;
 		border-color: var(--reader-accent);
-	}
-	.combobox-list {
-		position: absolute;
-		left: 0;
-		right: 0;
-		top: calc(100% + 2px);
-		max-height: 220px;
-		overflow-y: auto;
-		margin: 0;
-		padding: 4px 0;
-		list-style: none;
-		background: var(--reader-bg);
-		border: 1px solid var(--reader-border);
-		border-radius: 4px;
-		box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-		z-index: 10;
-		scrollbar-width: thin;
-	}
-	.combobox-option {
-		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 8px;
-		padding: 5px 10px;
-		font-size: 0.88rem;
-		cursor: pointer;
-		color: var(--reader-fg);
-	}
-	.combobox-option:hover,
-	.combobox-option.active {
-		background: var(--reader-card-bg);
-	}
-	.combobox-option .opt-count {
-		flex: 0 0 auto;
-		font-size: 0.78rem;
-		color: var(--reader-muted);
-	}
-	.combobox-option.create .opt-name {
-		color: var(--reader-accent);
 	}
 	.part-field {
 		display: inline-flex;
@@ -516,7 +380,7 @@
 		background: var(--reader-bg);
 	}
 	.error {
-		color: #b00;
+		color: var(--reader-danger);
 		font-size: 0.85rem;
 		margin: 0.3rem 0 0;
 	}

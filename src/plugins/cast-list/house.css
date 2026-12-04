@@ -35,9 +35,9 @@
 	background: var(--reader-card-bg);
 }
 .cl .cl-btn.danger {
-	border-color: var(--reader-heart);
-	background: var(--reader-heart);
-	color: #fff;
+	border-color: var(--reader-danger);
+	background: var(--reader-danger);
+	color: var(--reader-on-danger);
 }
 .cl .cl-btn.danger:hover:not(:disabled) {
 	opacity: 0.9;
@@ -46,8 +46,8 @@
 	color: var(--reader-muted);
 }
 .cl .cl-btn.quiet-danger:hover {
-	border-color: var(--reader-heart);
-	color: var(--reader-heart);
+	border-color: var(--reader-danger);
+	color: var(--reader-danger);
 }
 .cl .cl-icon-btn {
 	flex: none;

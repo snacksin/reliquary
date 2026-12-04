@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 
 	type Props = {
 		q: string;
@@ -78,6 +78,16 @@
 			pushSearchState(next);
 		}, DEBOUNCE_MS);
 	}
+
+	// A debounce still pending when the box unmounts (type, then tap a work
+	// within 300 ms) must not fire: its goto('?q=…') would rewrite the NEW
+	// page's URL instead of the library's.
+	onDestroy(() => {
+		if (timer !== null) {
+			clearTimeout(timer);
+			timer = null;
+		}
+	});
 
 	function handleInput(e: Event) {
 		value = (e.target as HTMLInputElement).value;
