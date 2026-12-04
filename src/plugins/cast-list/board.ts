@@ -1,7 +1,10 @@
 /**
- * Cast List plugin: board data, line styles and geometry.
+ * Cast List plugin: the board's data — types, colors, relationship kinds,
+ * and normalizeBoard, which turns anything into a valid board.
  * Ported from the Cast List Chrome extension (~/Code/cast-list/sidepanel.js);
  * the board format is the same, so boards move between the two by file.
+ * Don't change what normalizeBoard/newBoard produce: that's the stored
+ * format (store key 'board') and the extension's file format.
  */
 
 export type LinkType = 'parent' | 'sibling' | 'partner' | 'ex' | 'friend' | 'rival' | 'other';
@@ -16,6 +19,9 @@ export interface Person {
 	x: number;
 	y: number;
 }
+
+/** What the character editor edits (everything but id and position). */
+export type PersonFields = Omit<Person, 'id' | 'x' | 'y'>;
 
 export interface Link {
 	id: string;
@@ -43,17 +49,6 @@ export interface Board {
 	view?: View;
 	created?: number;
 	updated?: number;
-}
-
-export interface Pt {
-	x: number;
-	y: number;
-}
-export interface Rect {
-	x: number;
-	y: number;
-	w: number;
-	h: number;
 }
 
 export const COLORS: Record<string, { name: string; bg: string; edge: string }> = {
@@ -156,99 +151,26 @@ export function normalizeBoard(raw: unknown, fallbackTitle: string, url: string)
 	};
 }
 
+/**
+ * The board for a fic from what the store returned (null = nothing saved
+ * yet). A board whose name was never changed follows the fic's title.
+ */
+export function boardFromStored(saved: unknown, title: string, url: string): Board {
+	const b = saved ? normalizeBoard(saved, title, url) : newBoard(title, url);
+	if (!b.titleByUser && title) b.title = title;
+	return b;
+}
+
+/** Same characters, lines and name (ignores timestamps and the view). */
+export function sameBoard(a: Board, b: Board): boolean {
+	const key = (x: Board) => JSON.stringify([x.title, x.titleByUser, x.people, x.links]);
+	return key(a) === key(b);
+}
+
 /** AO3 work number from a works URL, or null. */
 export function ao3IdFrom(url: string | null | undefined): string | null {
 	const m = url?.match(/archiveofourown\.org\/(?:collections\/[^/]+\/)?works\/(\d+)/);
 	return m ? m[1] : null;
-}
-
-// ---------- geometry ----------
-export const center = (r: Rect): Pt => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
-export const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
-
-/** Where a line from the middle of a card toward a point leaves the card's edge. */
-export function edgePoint(r: Rect, toward: Pt, pad = 3): Pt {
-	const c = center(r);
-	const dx = toward.x - c.x;
-	const dy = toward.y - c.y;
-	if (!dx && !dy) return c;
-	const kx = dx ? (r.w / 2 + pad) / Math.abs(dx) : Infinity;
-	const ky = dy ? (r.h / 2 + pad) / Math.abs(dy) : Infinity;
-	const k = Math.min(kx, ky);
-	return { x: c.x + dx * k, y: c.y + dy * k };
-}
-
-function zigzag(p1: Pt, p2: Pt, amp = 3.5, step = 7): string {
-	const dx = p2.x - p1.x;
-	const dy = p2.y - p1.y;
-	const L = Math.hypot(dx, dy);
-	if (L < 1) return `${p1.x},${p1.y} ${p2.x},${p2.y}`;
-	const ux = dx / L;
-	const uy = dy / L;
-	const nx = -uy;
-	const ny = ux;
-	const n = Math.max(2, Math.round(L / step));
-	const pts: string[] = [];
-	for (let i = 0; i <= n; i++) {
-		const t = (i / n) * L;
-		const o = i === 0 || i === n ? 0 : i % 2 ? amp : -amp;
-		pts.push(`${(p1.x + ux * t + nx * o).toFixed(1)},${(p1.y + uy * t + ny * o).toFixed(1)}`);
-	}
-	return pts.join(' ');
-}
-
-/** One SVG piece of a relationship line. Colors are CSS vars set by CastBoard. */
-export type Shape =
-	| {
-			tag: 'line';
-			x1: number;
-			y1: number;
-			x2: number;
-			y2: number;
-			color: string;
-			width: number;
-			dash?: string;
-			cap?: 'round';
-			arrow?: boolean;
-	  }
-	| { tag: 'polyline'; points: string; color: string; width: number };
-
-const INK = 'var(--cl-line)';
-
-/** The pieces that draw one relationship in its own style. */
-export function lineShapes(p1: Pt, p2: Pt, type: LinkType): Shape[] {
-	const seg = (a: Pt, b: Pt, extra: Partial<Extract<Shape, { tag: 'line' }>>): Shape => ({
-		tag: 'line',
-		x1: a.x,
-		y1: a.y,
-		x2: b.x,
-		y2: b.y,
-		color: INK,
-		width: 2,
-		...extra
-	});
-	const L = dist(p1, p2) || 1;
-	const nx = -(p2.y - p1.y) / L;
-	const ny = (p2.x - p1.x) / L;
-	const shift = (p: Pt, o: number): Pt => ({ x: p.x + nx * o, y: p.y + ny * o });
-
-	switch (type) {
-		case 'parent':
-			return [seg(p1, p2, { arrow: true })];
-		case 'sibling':
-			return [seg(p1, p2, {})];
-		case 'partner':
-		case 'ex': {
-			const dash = type === 'ex' ? '7 5' : undefined;
-			return [-2.2, 2.2].map((o) => seg(shift(p1, o), shift(p2, o), { width: 1.6, dash }));
-		}
-		case 'friend':
-			return [seg(p1, p2, { width: 3, dash: '0.1 6', cap: 'round' })];
-		case 'rival':
-			return [{ tag: 'polyline', points: zigzag(p1, p2), color: 'var(--cl-rival)', width: 1.8 }];
-		default:
-			return [seg(p1, p2, { width: 1.5, dash: '5 4' })];
-	}
 }
 
 /** "Parent of Theo (adopted)", from one character's point of view. */

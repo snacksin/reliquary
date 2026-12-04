@@ -19,6 +19,8 @@ export interface ReliquaryPlugin {
 	/** One sentence, shown on the /plugins page. */
 	description: string;
 	/** A lucide-svelte icon, shown on the reader button and the /plugins page. */
+	// ComponentType (deprecated in Svelte 5) because lucide-svelte 1.x icons
+	// are still class components; switch to Component with @lucide/svelte.
 	icon: ComponentType;
 	defaultEnabled: boolean;
 	/** When set, the reader shows a button that opens this in the side drawer. */
@@ -59,8 +61,17 @@ export interface PluginWork {
 	sourceUrl: string | null;
 }
 
+/**
+ * Storage for this plugin + this work only (src/lib/plugins/store.ts).
+ * - `set` / `remove` throw PluginConflictError (from '$lib/plugins/store')
+ *   when another device saved this key since this store last read or
+ *   wrote it. Re-`get` to pick up the newer value.
+ * - Writes to one key are applied in the order they were made.
+ * - `keepalive: true` is for the one last save fired while the page is
+ *   closing (pagehide); don't use it otherwise.
+ */
 export interface PluginStore {
 	get<T>(key: string): Promise<T | null>;
-	set(key: string, value: unknown): Promise<void>;
-	remove(key: string): Promise<void>;
+	set(key: string, value: unknown, opts?: { keepalive?: boolean }): Promise<void>;
+	remove(key: string, opts?: { keepalive?: boolean }): Promise<void>;
 }

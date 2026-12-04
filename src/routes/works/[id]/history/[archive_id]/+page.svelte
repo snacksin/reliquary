@@ -30,7 +30,7 @@
 	<a href="/works/{data.workId}/ch/{data.chapterNumber}">Return to current</a>
 </div>
 
-<Reader html={data.html} workId={data.workId} />
+<Reader html={data.html} workId={data.workId} plugins={false} />
 
 <style>
 	/* Sticky so the archived-mode context stays visible while scrolling.

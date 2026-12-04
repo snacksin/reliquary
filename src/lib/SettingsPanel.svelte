@@ -197,10 +197,13 @@
 {/if}
 
 <style>
+	/* --plugin-drawer-offset is set on <html> by PluginDrawer.svelte while a
+	   plugin drawer is docked on the right, so ☰ and its panel step left of
+	   it (0 otherwise). */
 	.hamburger {
 		position: fixed;
 		top: 16px;
-		right: 16px;
+		right: calc(16px + var(--plugin-drawer-offset, 0px));
 		z-index: 100;
 		width: 40px;
 		height: 40px;
@@ -224,7 +227,7 @@
 	.panel {
 		position: fixed;
 		top: 64px;
-		right: 16px;
+		right: calc(16px + var(--plugin-drawer-offset, 0px));
 		z-index: 99;
 		min-width: 200px;
 		padding: 12px 16px;

@@ -8,7 +8,7 @@
  * The extension keys AO3 fics as 'ao3:<work number>'; Reliquary knows the
  * number from the work's source_url, which is how files find their fic.
  */
-import { normalizeBoard, type Board } from './lines';
+import { normalizeBoard, type Board } from './board';
 
 export function boardFileFor(board: Board, ao3Id: string | null, workId: string) {
 	return {

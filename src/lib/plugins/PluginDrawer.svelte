@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ChevronDown, ChevronUp } from 'lucide-svelte';
-	import { deletePluginValue, getPluginValue, setPluginValue } from '$lib/api';
-	import type { PanelLayout, PluginStore, PluginWork, ReliquaryPlugin } from './types';
+	import { createPluginStore } from './store';
+	import type { PanelLayout, PluginWork, ReliquaryPlugin } from './types';
 
 	/*
 	 * Plugins (2026-12-02): where a plugin's reader panel lives. Nothing it
@@ -33,17 +33,13 @@
 		onclose: () => void;
 	} = $props();
 
+	/** Docked drawer width; ☰ steps left by exactly this. */
+	const DRAWER_W = 420;
+
 	const Panel = $derived(plugin.readerPanel);
 	const Icon = $derived(plugin.icon);
 
-	function makeStore(pluginId: string, workId: string): PluginStore {
-		return {
-			get: <T,>(key: string) => getPluginValue<T>(pluginId, workId, key, fetch),
-			set: (key, value) => setPluginValue(pluginId, workId, key, value, fetch),
-			remove: (key) => deletePluginValue(pluginId, workId, key, fetch)
-		};
-	}
-	const store = $derived(makeStore(plugin.id, work.id));
+	const store = $derived(createPluginStore(plugin.id, work.id));
 
 	// Client-only component (mounted after hydration), so matchMedia is safe here.
 	const NARROW = '(max-width: 900px)';
@@ -60,12 +56,21 @@
 		!narrow ? 'side' : expanded || !plugin.readerStrip ? 'full' : 'strip'
 	);
 
-	// Make room for the drawer so it never sits on top of the story.
+	// Make room for the drawer so it never sits on top of the story. Docked:
+	// the page is padded (body class) and ☰ steps left via a CSS variable
+	// that SettingsPanel reads (2026-12-04: was a :global rule reaching into
+	// SettingsPanel's own class names). Full screen covers everything, so it
+	// needs neither.
 	$effect(() => {
-		const cls =
-			layout === 'side' ? 'plugin-docked' : layout === 'strip' ? 'plugin-strip' : 'plugin-full';
+		if (layout === 'full') return;
+		const cls = layout === 'side' ? 'plugin-docked' : 'plugin-strip';
+		const root = document.documentElement;
 		document.body.classList.add(cls);
-		return () => document.body.classList.remove(cls);
+		if (layout === 'side') root.style.setProperty('--plugin-drawer-offset', `${DRAWER_W}px`);
+		return () => {
+			document.body.classList.remove(cls);
+			root.style.removeProperty('--plugin-drawer-offset');
+		};
 	});
 
 	let drawer = $state<HTMLElement | null>(null);
@@ -155,14 +160,14 @@
 </aside>
 
 <style>
-	/* Keep these two numbers in sync with the body padding rules below. */
+	/* Keep 420px in sync with DRAWER_W and the body padding rule below. */
 	.plugin-drawer {
 		position: fixed;
 		top: 0;
 		right: 0;
 		bottom: 0;
 		z-index: 101;
-		width: 420px;
+		width: 420px; /* DRAWER_W */
 		display: flex;
 		flex-direction: column;
 		background: var(--reader-bg);
@@ -275,16 +280,11 @@
 	   chapter nav) reflow into the space left of it, and the fixed ☰ and its
 	   panel move left of the drawer too. Phones with the strip: bottom
 	   padding so the last lines can scroll clear of it. */
-	/* 420px drawer + 56px so the ☰ (moved to 436px from the right, 40px
-	   wide) sits in the gutter, never on the text. `html body` outranks
-	   PluginButtons' symmetric gutter rule. */
+	/* 420px drawer (DRAWER_W) + 56px so the ☰ (16px + DRAWER_W from the
+	   right, 40px wide) sits in the gutter, never on the text. `html body`
+	   outranks PluginButtons' symmetric gutter rule. */
 	:global(html body.plugin-docked) {
 		padding-right: 476px;
-	}
-	/* SettingsPanel.svelte's fixed ☰ button and its popover. */
-	:global(body.plugin-docked .hamburger),
-	:global(body.plugin-docked .panel[aria-label='Reader settings']) {
-		right: 436px;
 	}
 	:global(body.plugin-strip) {
 		padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px));

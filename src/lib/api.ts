@@ -1252,6 +1252,12 @@ export async function removePassword(currentPassword: string, fetch: Fetch): Pro
 	if (!res.ok) throw new Error(await extractError(res));
 }
 
+/** Log out this device. Idempotent — always succeeds. */
+export async function logout(fetch: Fetch): Promise<void> {
+	const res = await fetch('/api/auth/logout', { method: 'POST' });
+	if (!res.ok) throw new Error(await extractError(res));
+}
+
 // ─── Plugins (2026-12-02) ───────────────────────────────────────────
 
 /** Flipped plugin switches, `{ [pluginId]: enabled }`. Unlisted = plugin default. */
@@ -1277,53 +1283,73 @@ export async function setPluginEnabled(
 const pluginDataUrl = (pluginId: string, workId: string, key: string) =>
 	`/api/plugins/${pluginId}/works/${workId}/data/${key}`;
 
-/** A plugin's stored value for one work, or null when nothing is stored. */
+/**
+ * A plugin value plus its version (opaque; '' when nothing is stored).
+ * Pass the version back as `base` when writing, so a stale tab can't
+ * overwrite a newer save from another device (2026-12-04).
+ */
+export type PluginValue<T> = { value: T | null; version: string };
+
+/** Another device saved this value since we last read or wrote it (HTTP 409). */
+export class PluginConflictError extends Error {
+	constructor() {
+		super('This was changed on another device');
+		this.name = 'PluginConflictError';
+	}
+}
+
 export async function getPluginValue<T>(
 	pluginId: string,
 	workId: string,
 	key: string,
 	fetch: Fetch
-): Promise<T | null> {
+): Promise<PluginValue<T>> {
 	const res = await fetch(pluginDataUrl(pluginId, workId, key));
 	if (!res.ok) throw new Error(await extractError(res));
-	return ((await res.json()) as { value: T | null }).value;
+	return (await res.json()) as PluginValue<T>;
 }
 
 /**
- * Store a plugin value. Small bodies go out with `keepalive` so a save
- * fired while the page is closing (pagehide) still reaches the server
- * (browsers cap keepalive bodies at 64 KB).
+ * Store a plugin value; resolves to its new version. With `base`, the
+ * server refuses (PluginConflictError) if the stored value changed since.
+ * `keepalive` lets a save fired while the page is closing still arrive —
+ * only use it for that last save: browsers allow 64 KB of keepalive
+ * bodies in flight IN TOTAL, so it's only set when the body fits well
+ * under that, measured in bytes.
  */
 export async function setPluginValue(
 	pluginId: string,
 	workId: string,
 	key: string,
 	value: unknown,
+	opts: { base?: string; keepalive?: boolean },
 	fetch: Fetch
-): Promise<void> {
-	const body = JSON.stringify({ value });
+): Promise<string> {
+	const body = JSON.stringify({ value, base: opts.base });
 	const res = await fetch(pluginDataUrl(pluginId, workId, key), {
 		method: 'PUT',
 		headers: { 'content-type': 'application/json' },
 		body,
-		keepalive: body.length < 60_000
+		keepalive: !!opts.keepalive && new TextEncoder().encode(body).length < 48_000
 	});
+	if (res.status === 409) throw new PluginConflictError();
 	if (!res.ok) throw new Error(await extractError(res));
+	return ((await res.json()) as { version: string }).version;
 }
 
 export async function deletePluginValue(
 	pluginId: string,
 	workId: string,
 	key: string,
+	opts: { base?: string; keepalive?: boolean },
 	fetch: Fetch
 ): Promise<void> {
-	const res = await fetch(pluginDataUrl(pluginId, workId, key), { method: 'DELETE' });
-	if (!res.ok) throw new Error(await extractError(res));
-}
-
-/** Log out this device. Idempotent — always succeeds. */
-export async function logout(fetch: Fetch): Promise<void> {
-	const res = await fetch('/api/auth/logout', { method: 'POST' });
+	const q = opts.base !== undefined ? `?base=${encodeURIComponent(opts.base)}` : '';
+	const res = await fetch(pluginDataUrl(pluginId, workId, key) + q, {
+		method: 'DELETE',
+		keepalive: !!opts.keepalive
+	});
+	if (res.status === 409) throw new PluginConflictError();
 	if (!res.ok) throw new Error(await extractError(res));
 }
 

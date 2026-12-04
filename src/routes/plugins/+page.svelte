@@ -6,10 +6,10 @@
 	let { data }: PageProps = $props();
 
 	// Local copy so a switch flips instantly; reverted if the save fails.
-	let switches = $state<Record<string, boolean>>({});
-	$effect.pre(() => {
-		switches = { ...data.switches };
-	});
+	// A writable $derived: it resets from `data` on every load and is
+	// already right in the server render (the $effect.pre it replaces never
+	// ran on the server, so the first paint showed the defaults).
+	let switches = $derived<Record<string, boolean>>({ ...data.switches });
 
 	let busyId = $state<string | null>(null);
 	let actionError = $state<string | null>(null);
@@ -66,7 +66,7 @@
 							role="switch"
 							checked={on}
 							disabled={busyId === plugin.id}
-							aria-label="{plugin.name} {on ? 'on' : 'off'}"
+							aria-label={plugin.name}
 							onchange={(e) => toggle(plugin.id, e.currentTarget.checked)}
 						/>
 						<span class="switch-label">{on ? 'On' : 'Off'}</span>
