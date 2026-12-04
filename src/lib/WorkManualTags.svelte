@@ -7,6 +7,7 @@
 		type TagCategory,
 		type TagVocabItem
 	} from '$lib/api';
+	import Combobox from '$lib/Combobox.svelte';
 
 	/**
 	 * Manual tags (2026-11-09): hand-added AO3-category tags on the work detail
@@ -19,8 +20,8 @@
 	 * let leftover manual tags be removed (a FanFiction.net fic whose AO3 twin
 	 * later took over keeps its hand-added tags).
 	 *
-	 * The add box is the same WAI combobox idiom as WorkPersonalTags (which
-	 * mirrors /tags' "Group under"), plus a category picker. Vocabularies load
+	 * The add box is the shared Combobox (same picker as WorkPersonalTags and
+	 * /tags' "Group under"), plus a category picker. Vocabularies load
 	 * one category at a time, only when the box is used (freeform alone is
 	 * ~5,000 names), and the list shows the best 50 matches.
 	 */
@@ -126,14 +127,12 @@
 		}
 	}
 
-	// ─── Add combobox — mirrors WorkPersonalTags / the /tags combobox ──
+	// ─── Add combobox (shared Combobox) ─────────────────────────────
 	type CbItem = { kind: 'tag'; tag: TagVocabItem } | { kind: 'create'; name: string };
 
 	let cbQuery = $state('');
 	let cbOpen = $state(false);
-	let cbActiveIndex = $state(0);
 	let cbInputEl = $state<HTMLInputElement | null>(null);
-	let cbListEl = $state<HTMLUListElement | null>(null);
 
 	const cbItems = $derived.by((): CbItem[] => {
 		const q = cbQuery.trim().toLowerCase();
@@ -162,7 +161,6 @@
 	function resetCombobox() {
 		cbQuery = '';
 		cbOpen = false;
-		cbActiveIndex = 0;
 	}
 
 	function pickItem(item: CbItem) {
@@ -170,79 +168,9 @@
 	}
 
 	function onCategoryChange() {
-		cbActiveIndex = 0;
 		void ensureVocab(category);
 		cbInputEl?.focus();
 	}
-
-	function cbOnFocus() {
-		cbOpen = true;
-		void ensureVocab(category);
-	}
-
-	function cbOnInput(e: Event) {
-		cbQuery = (e.target as HTMLInputElement).value;
-		cbActiveIndex = 0;
-		cbOpen = true;
-	}
-
-	function cbOnKeyDown(e: KeyboardEvent) {
-		const items = cbItems;
-		if (e.key === 'ArrowDown') {
-			e.preventDefault();
-			cbOpen = true;
-			cbActiveIndex = Math.min(cbActiveIndex + 1, items.length - 1);
-			scrollActiveIntoView();
-		} else if (e.key === 'ArrowUp') {
-			e.preventDefault();
-			cbOpen = true;
-			cbActiveIndex = Math.max(cbActiveIndex - 1, 0);
-			scrollActiveIntoView();
-		} else if (e.key === 'Enter') {
-			if (cbOpen && items[cbActiveIndex]) {
-				e.preventDefault();
-				pickItem(items[cbActiveIndex]);
-			}
-		} else if (e.key === 'Escape') {
-			e.preventDefault();
-			cbOpen = false;
-		} else if (e.key === 'Home') {
-			if (cbOpen) {
-				e.preventDefault();
-				cbActiveIndex = 0;
-				scrollActiveIntoView();
-			}
-		} else if (e.key === 'End') {
-			if (cbOpen) {
-				e.preventDefault();
-				cbActiveIndex = items.length - 1;
-				scrollActiveIntoView();
-			}
-		}
-	}
-
-	function scrollActiveIntoView() {
-		if (typeof window === 'undefined') return;
-		queueMicrotask(() => {
-			const li = cbListEl?.querySelector<HTMLLIElement>(`li[data-index="${cbActiveIndex}"]`);
-			li?.scrollIntoView({ block: 'nearest' });
-		});
-	}
-
-	function cbOnWindowMouseDown(e: MouseEvent) {
-		if (!cbOpen) return;
-		const target = e.target as Node | null;
-		if (!target) return;
-		const wrapper = cbInputEl?.closest('.combobox');
-		if (wrapper && wrapper.contains(target)) return;
-		cbOpen = false;
-	}
-
-	$effect(() => {
-		if (typeof window === 'undefined') return;
-		window.addEventListener('mousedown', cbOnWindowMouseDown);
-		return () => window.removeEventListener('mousedown', cbOnWindowMouseDown);
-	});
 
 	const placeholder = $derived(
 		FIXED.has(category)
@@ -294,58 +222,31 @@
 					<option value={c.key}>{c.label}</option>
 				{/each}
 			</select>
-			<div class="combobox">
-				<input
-					bind:this={cbInputEl}
-					type="text"
-					class="combobox-input"
+			<div class="cb-wrap">
+				<Combobox
+					items={cbItems}
+					key={(item) => (item.kind === 'tag' ? `t${item.tag.id}` : 'create')}
+					bind:query={cbQuery}
+					bind:open={cbOpen}
+					bind:inputEl={cbInputEl}
+					onpick={pickItem}
+					onfocus={() => void ensureVocab(category)}
 					{placeholder}
-					autocomplete="off"
-					spellcheck="false"
-					role="combobox"
-					aria-expanded={cbOpen}
-					aria-autocomplete="list"
-					aria-controls="work-manual-tag-combobox-list"
-					disabled={attaching}
-					bind:value={cbQuery}
-					oninput={cbOnInput}
-					onfocus={cbOnFocus}
-					onkeydown={cbOnKeyDown}
-				/>
-				{#if cbOpen && (cbItems.length > 0 || vocabLoading)}
-					<ul
-						id="work-manual-tag-combobox-list"
-						bind:this={cbListEl}
-						class="combobox-list"
-						role="listbox"
-					>
-						{#if vocabLoading && cbItems.length === 0}
-							<li class="combobox-option loading" role="presentation">Loading tags…</li>
+					ariaLabel="Find or add a tag"
+					busy={attaching}
+					empty={vocabLoading ? loadingRow : undefined}
+				>
+					{#snippet option(item)}
+						{#if item.kind === 'tag'}
+							<span class="opt-name">{item.tag.name}</span>
+							<span class="opt-count">({item.tag.count})</span>
+						{:else}
+							<span class="opt-name opt-create">Create “{item.name}”</span>
+							<span class="opt-count">new</span>
 						{/if}
-						{#each cbItems as item, i (item.kind === 'tag' ? `t${item.tag.id}` : 'create')}
-							<li
-								class="combobox-option"
-								class:active={i === cbActiveIndex}
-								class:create={item.kind === 'create'}
-								role="option"
-								aria-selected={i === cbActiveIndex}
-								data-index={i}
-								onmousedown={(e) => {
-									e.preventDefault();
-									pickItem(item);
-								}}
-							>
-								{#if item.kind === 'tag'}
-									<span class="opt-name">{item.tag.name}</span>
-									<span class="opt-count">({item.tag.count})</span>
-								{:else}
-									<span class="opt-name">Create “{item.name}”</span>
-									<span class="opt-count">new</span>
-								{/if}
-							</li>
-						{/each}
-					</ul>
-				{/if}
+					{/snippet}
+				</Combobox>
+				{#snippet loadingRow()}Loading tags…{/snippet}
 			</div>
 		</div>
 	{/if}
@@ -433,7 +334,7 @@
 		color: var(--reader-heart);
 	}
 	.field-error {
-		color: #b00;
+		color: var(--reader-danger);
 		font-size: 0.8rem;
 		margin: 0.25rem 0 0;
 	}
@@ -455,77 +356,13 @@
 		color: var(--reader-fg);
 	}
 
-	/* ─── Combobox (mirrors WorkPersonalTags / /tags) ─── */
-	.combobox {
-		position: relative;
+	.cb-wrap {
 		flex: 1 1 auto;
 		min-width: 0;
 	}
-	.combobox-input {
-		width: 100%;
-		box-sizing: border-box;
-		font: inherit;
-		font-size: 0.85rem;
-		padding: 6px 8px;
-		border: 1px solid var(--reader-border);
-		border-radius: 4px;
-		background: var(--reader-bg);
-		color: var(--reader-fg);
-	}
-	.combobox-input::placeholder {
-		color: var(--reader-muted);
-		opacity: 0.7;
-	}
-	.combobox-input:focus,
 	.cat-select:focus {
 		outline: none;
 		border-color: var(--reader-accent);
-	}
-	.combobox-input:disabled {
-		opacity: 0.6;
-	}
-	.combobox-list {
-		position: absolute;
-		left: 0;
-		right: 0;
-		top: calc(100% + 2px);
-		max-height: 220px;
-		overflow-y: auto;
-		margin: 0;
-		padding: 4px 0;
-		list-style: none;
-		background: var(--reader-bg);
-		border: 1px solid var(--reader-border);
-		border-radius: 4px;
-		box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-		z-index: 10;
-		scrollbar-width: thin;
-	}
-	.combobox-option {
-		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 8px;
-		padding: 5px 10px;
-		font-size: 0.85rem;
-		cursor: pointer;
-		color: var(--reader-fg);
-	}
-	.combobox-option:hover,
-	.combobox-option.active {
-		background: var(--reader-card-bg);
-	}
-	.combobox-option.loading {
-		cursor: default;
-		color: var(--reader-muted);
-	}
-	.combobox-option .opt-count {
-		flex: 0 0 auto;
-		font-size: 0.78rem;
-		color: var(--reader-muted);
-	}
-	.combobox-option.create .opt-name {
-		color: var(--reader-accent);
 	}
 
 	@media (max-width: 900px) {

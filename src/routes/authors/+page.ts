@@ -1,5 +1,6 @@
 import type { PageLoad } from './$types';
 import { getAuthors, getAuthorTagVocab } from '$lib/api';
+import { pageError } from '$lib/loadError';
 
 /** Parse the `?author_tags=1,2` filter param into a clean id list. */
 function parseTagIds(raw: string | null): number[] {
@@ -22,6 +23,6 @@ export const load: PageLoad = async ({ fetch, url }) => {
 	const [authors, tagVocab] = await Promise.all([
 		getAuthors(fetch, { authorTags: selectedTagIds }),
 		getAuthorTagVocab(fetch)
-	]);
+	]).catch((e) => pageError(e, 'not found'));
 	return { authors, tagVocab, selectedTagIds };
 };

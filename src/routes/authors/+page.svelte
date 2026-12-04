@@ -80,7 +80,7 @@
 	}
 </script>
 
-<svelte:head><title>Reliquary — Authors</title></svelte:head>
+<svelte:head><title>Authors — Reliquary</title></svelte:head>
 
 {#snippet authorCard(author: Author)}
 	<div class="author-card">
@@ -187,8 +187,8 @@
 		margin: 0 0 1rem;
 		padding: 0.5rem 0.75rem;
 		background: var(--reader-card-bg);
-		border-left: 3px solid #b00;
-		color: #b00;
+		border-left: 3px solid var(--reader-danger);
+		color: var(--reader-danger);
 		font-size: 0.85rem;
 	}
 	.empty-state {

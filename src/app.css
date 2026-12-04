@@ -127,6 +127,11 @@
 	   in case a future tweak wants to soften it on Dark, but the
 	   shipping value is the original M1 red on every theme. */
 	--reader-heart: #c43c4f;
+	/* Error text / destructive actions. #b00 is the long-standing error red
+	   (6.0:1 on bg, 5.4:1 on card-bg). --reader-on-danger is the text on a
+	   filled danger button (#fff on #b00 ≈ 6.8:1). */
+	--reader-danger: #bb0000;
+	--reader-on-danger: #ffffff;
 	color-scheme: light;
 }
 
@@ -144,6 +149,9 @@
 	--reader-link: #1a4d7a;
 	--reader-link-visited: #5d3a7a;
 	--reader-heart: #c43c4f;
+	/* #b00 ≈ 6.6:1 on bg, 5.9:1 on card-bg; #fff on it ≈ 6.8:1. */
+	--reader-danger: #bb0000;
+	--reader-on-danger: #ffffff;
 	color-scheme: light;
 }
 
@@ -161,6 +169,10 @@
 	--reader-link: #7cc7e8;
 	--reader-link-visited: #b09bd6;
 	--reader-heart: #c43c4f;
+	/* #b00 was ~2.5:1 here. Soft red ≈ 7.2:1 on bg, 6.4:1 on card-bg; a
+	   filled danger button carries the dark bg color as text (≈ 7.2:1). */
+	--reader-danger: #f28b82;
+	--reader-on-danger: #1f1b15;
 	color-scheme: dark;
 }
 

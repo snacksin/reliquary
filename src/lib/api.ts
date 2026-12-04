@@ -144,14 +144,14 @@ export async function uploadCover(
 	const fd = new FormData();
 	fd.set('file', file);
 	const res = await fetch(`/api/works/${workId}/cover`, { method: 'PUT', body: fd });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
 /** Clear the cover back to the placeholder (idempotent). */
 export async function removeCover(workId: string, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/works/${workId}/cover`, { method: 'DELETE' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /**
@@ -160,7 +160,7 @@ export async function removeCover(workId: string, fetch: Fetch): Promise<void> {
  */
 export async function getWorkImages(workId: string, fetch: Fetch): Promise<string[]> {
 	const res = await fetch(`/api/works/${workId}/images`);
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -179,7 +179,7 @@ export async function setCoverFromImage(
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ image })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -190,7 +190,7 @@ export async function setCoverFromImage(
  */
 export async function getSkin(workId: string, fetch: Fetch): Promise<string> {
 	const res = await fetch(`/api/works/${workId}/skin`);
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.text();
 }
 
@@ -218,14 +218,14 @@ export async function saveSkin(workId: string, css: string, fetch: Fetch): Promi
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ css })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return (await res.json()) as SkinSaveResult;
 }
 
 /** Remove the work's creator style — back to the no-skin state (idempotent). */
 export async function clearSkin(workId: string, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/works/${workId}/skin`, { method: 'DELETE' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /** One parsed byline author: AO3 account + pseud (null when unpseuded). */
@@ -256,6 +256,29 @@ export function authorDisplay(work: Pick<Work, 'author' | 'authors'>): string {
 }
 
 type Fetch = typeof fetch;
+
+/**
+ * A non-ok API response. Every wrapper below throws one, carrying the
+ * server's `{message}` (see extractError) and the HTTP status, so page
+ * loaders can tell "not found" from "broken" (see $lib/loadError).
+ *
+ * The field is `httpStatus`, NOT `status`: loaders treat any thrown
+ * object with a `status` as a SvelteKit error/redirect and rethrow it
+ * as-is, which would bypass their own error mapping.
+ */
+export class ApiError extends Error {
+	readonly httpStatus: number;
+	constructor(message: string, httpStatus: number) {
+		super(message);
+		this.name = 'ApiError';
+		this.httpStatus = httpStatus;
+	}
+}
+
+/** Build the ApiError for a non-ok response (reads its body once). */
+async function apiError(res: Response): Promise<ApiError> {
+	return new ApiError(await extractError(res), res.status);
+}
 
 /**
  * Paginated response shape from `GET /api/works` when the
@@ -331,7 +354,7 @@ export async function listWorks(fetch: Fetch, opts?: ListOpts): Promise<WorksPag
 	const search = buildListParams(opts);
 	const query = search.toString();
 	const res = await fetch(`/api/works${query ? '?' + query : ''}`);
-	if (!res.ok) throw new Error(`GET /api/works failed: ${res.status}`);
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -346,7 +369,7 @@ export type Shelves = { works: Work[]; total: number };
 
 export async function getShelves(fetch: Fetch): Promise<Shelves> {
 	const res = await fetch('/api/works?shelves=1');
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -373,9 +396,87 @@ export async function uploadEpub(file: File, fetch: Fetch): Promise<UploadOutcom
 	fd.append('file', file);
 	const res = await fetch('/api/upload', { method: 'POST', body: fd });
 	if (!res.ok) {
-		throw new Error(await extractError(res));
+		throw await apiError(res);
 	}
 	return res.json();
+}
+
+/** One "now importing" tick from /api/bulk-upload, sent before each file. */
+export type BulkProgress = { current: number; total: number; filename: string };
+
+/** The final summary of a bulk import (sent once, at the end). */
+export type BulkResult = {
+	uploaded: { work_id: string; filename: string }[];
+	skipped: { filename: string; reason: string }[];
+	failed: { filename: string; reason: string }[];
+};
+
+export type BulkMessage = ({ type: 'progress' } & BulkProgress) | ({ type: 'done' } & BulkResult);
+
+/**
+ * Bulk EPUB import. The server streams NDJSON — a `progress` message
+ * before each file and one `done` summary at the end — and `onMessage`
+ * is called for each as it arrives. Resolves when the stream ends.
+ * Rejects with ApiError when the request itself is refused (too large,
+ * logged out), or a plain Error if the response has no body. Lines are
+ * buffered until their newline (chunks can split them), and the
+ * `{ stream: true }` decode keeps multi-byte characters that span chunks
+ * intact. A line that isn't JSON is logged and skipped.
+ */
+export async function bulkUpload(
+	files: File[],
+	onMessage: (msg: BulkMessage) => void,
+	fetch: Fetch
+): Promise<void> {
+	const fd = new FormData();
+	for (const f of files) fd.append('file', f);
+	const res = await fetch('/api/bulk-upload', { method: 'POST', body: fd });
+	if (!res.ok) throw await apiError(res);
+	if (!res.body) throw new Error('Empty response from server');
+
+	const reader = res.body.getReader();
+	const decoder = new TextDecoder();
+	let buf = '';
+	try {
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			buf += decoder.decode(value, { stream: true });
+			let nl: number;
+			while ((nl = buf.indexOf('\n')) >= 0) {
+				const line = buf.slice(0, nl).trim();
+				buf = buf.slice(nl + 1);
+				if (!line) continue;
+				let msg: unknown;
+				try {
+					msg = JSON.parse(line);
+				} catch {
+					console.error('[bulk-upload] bad NDJSON line:', line);
+					continue;
+				}
+				if (!msg || typeof msg !== 'object') continue;
+				const m = msg as Record<string, unknown>;
+				if (m.type === 'progress') {
+					onMessage({
+						type: 'progress',
+						current: Number(m.current) || 0,
+						total: Number(m.total) || 0,
+						filename: typeof m.filename === 'string' ? m.filename : ''
+					});
+				} else if (m.type === 'done') {
+					const d = m as Partial<BulkResult>;
+					onMessage({
+						type: 'done',
+						uploaded: d.uploaded ?? [],
+						skipped: d.skipped ?? [],
+						failed: d.failed ?? []
+					});
+				}
+			}
+		}
+	} finally {
+		reader.releaseLock();
+	}
 }
 
 export type ChapterKind = 'preface' | 'summary' | 'chapter' | 'afterword';
@@ -397,7 +498,7 @@ export type WorkDetail = Work & {
 
 export async function getWork(id: string, fetch: Fetch): Promise<WorkDetail> {
 	const res = await fetch(`/api/works/${id}`);
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -424,7 +525,7 @@ export type WorkHistory = { groups: ChapterHistoryGroup[] };
 
 export async function getWorkHistory(id: string, fetch: Fetch): Promise<WorkHistory> {
 	const res = await fetch(`/api/works/${id}/history`);
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -434,7 +535,7 @@ export async function getArchivedHtml(
 	fetch: Fetch
 ): Promise<string> {
 	const res = await fetch(`/api/works/${id}/history/${archiveId}`);
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.text();
 }
 
@@ -444,19 +545,19 @@ export async function getChapterHtml(
 	fetch: Fetch
 ): Promise<string> {
 	const res = await fetch(`/api/works/${workId}/ch/${n}`);
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.text();
 }
 
 export async function getPrefaceHtml(workId: string, fetch: Fetch): Promise<string> {
 	const res = await fetch(`/api/works/${workId}/preface`);
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.text();
 }
 
 export async function getAfterwordHtml(workId: string, fetch: Fetch): Promise<string> {
 	const res = await fetch(`/api/works/${workId}/afterword`);
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.text();
 }
 
@@ -473,12 +574,12 @@ export async function saveProgress(
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ chapter, scroll_y: Math.round(scroll_y), scroll_permille, completed })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 export async function removeProgress(workId: string, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/works/${workId}/progress`, { method: 'DELETE' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /**
@@ -488,17 +589,17 @@ export async function removeProgress(workId: string, fetch: Fetch): Promise<void
  */
 export async function readAgain(workId: string, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/works/${workId}/progress`, { method: 'PUT' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 export async function setFavorite(workId: string, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/works/${workId}/favorite`, { method: 'POST' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 export async function unsetFavorite(workId: string, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/works/${workId}/favorite`, { method: 'DELETE' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /**
@@ -508,12 +609,12 @@ export async function unsetFavorite(workId: string, fetch: Fetch): Promise<void>
  */
 export async function markRead(workId: string, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/works/${workId}/read`, { method: 'POST' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 export async function markUnread(workId: string, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/works/${workId}/read`, { method: 'DELETE' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /**
@@ -528,12 +629,12 @@ export async function setRating(workId: string, stars: number, fetch: Fetch): Pr
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ stars })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 export async function clearRating(workId: string, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/works/${workId}/rating`, { method: 'DELETE' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /**
@@ -547,7 +648,7 @@ export async function saveNote(workId: string, body: string, fetch: Fetch): Prom
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ body })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /**
@@ -558,12 +659,12 @@ export async function saveNote(workId: string, body: string, fetch: Fetch): Prom
  */
 export async function trashWork(workId: string, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/works/${workId}/trash`, { method: 'POST' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 export async function restoreWork(workId: string, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/works/${workId}/trash`, { method: 'DELETE' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /** One trashed work, as listed by `GET /api/trash` (M2.3 Step 5). */
@@ -576,7 +677,7 @@ export type TrashedWork = {
 
 export async function getTrash(fetch: Fetch): Promise<TrashedWork[]> {
 	const res = await fetch('/api/trash');
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -586,13 +687,13 @@ export async function getTrash(fetch: Fetch): Promise<TrashedWork[]> {
  */
 export async function purgeWork(workId: string, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/works/${workId}`, { method: 'DELETE' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /** Empty Trash — permanently delete every trashed work. Returns the count. */
 export async function emptyTrash(fetch: Fetch): Promise<{ purged: number }> {
 	const res = await fetch('/api/trash', { method: 'DELETE' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -673,7 +774,7 @@ export async function getTags(
 	if (opts?.author) params.set('author', opts.author);
 	const qs = params.toString();
 	const res = await fetch(qs ? `/api/tags?${qs}` : '/api/tags');
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -699,7 +800,7 @@ export async function getAuthors(
 	}
 	const qs = params.toString();
 	const res = await fetch(qs ? `/api/authors?${qs}` : '/api/authors');
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -709,14 +810,14 @@ export async function getAuthors(
  */
 export async function favoriteAuthor(name: string, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/authors/${encodeURIComponent(name)}/favorite`, { method: 'POST' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 export async function unfavoriteAuthor(name: string, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/authors/${encodeURIComponent(name)}/favorite`, {
 		method: 'DELETE'
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 // ─── Author Pages (Part 2): notes + tags ────────────────────────────
@@ -731,29 +832,41 @@ export type AuthorTagVocabItem = { id: number; name: string; author_count: numbe
 export type AuthorPseud = { pseud: string; count: number };
 
 /**
- * The author's saved note plus the account's pseud list (Author Identity
- * Part A) — one fetch for the author page's left column + pseud sub-filter.
- * `pseuds` is empty for authors with no parsed byline rows (non-AO3,
- * Anonymous).
+ * One author's page data in one fetch: the header record (the same shape
+ * as an /authors index entry: live work count + favorite), the saved note,
+ * the account's pseud list (Author Identity Part A, empty for authors with
+ * no parsed byline rows — non-AO3, Anonymous) and the author-link state.
+ * Rejects with ApiError 404 when the author has no live works.
  */
 export async function getAuthorDetail(
 	name: string,
 	fetch: Fetch
 ): Promise<{
+	author: Author;
 	notes: string | null;
 	pseuds: AuthorPseud[];
 	linkedAliases: LinkedAlias[];
 	canLink: boolean;
 }> {
 	const res = await fetch(`/api/authors/${encodeURIComponent(name)}`);
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	const body = (await res.json()) as {
+		name: string;
+		work_count: number;
+		is_favorite: boolean;
+		favorited_at: string | null;
 		notes: string | null;
 		pseuds: AuthorPseud[];
 		linked_aliases?: LinkedAlias[];
 		can_link?: boolean;
 	};
 	return {
+		author: {
+			name: body.name,
+			work_count: body.work_count,
+			is_favorite: body.is_favorite,
+			favorited_at: body.favorited_at
+		},
 		notes: body.notes,
 		pseuds: body.pseuds ?? [],
 		linkedAliases: body.linked_aliases ?? [],
@@ -787,7 +900,7 @@ export async function linkAuthorTo(name: string, target: string, fetch: Fetch): 
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ target })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /** Undo a link: `alias` leaves this author and gets its own page again. */
@@ -797,7 +910,7 @@ export async function unlinkAlias(name: string, alias: string, fetch: Fetch): Pr
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ alias })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /** Save (or clear, with an empty string) the author's note. */
@@ -807,13 +920,13 @@ export async function saveAuthorNote(name: string, notes: string, fetch: Fetch):
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ notes })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /** This author's attached tags. */
 export async function getAuthorTags(name: string, fetch: Fetch): Promise<AuthorTag[]> {
 	const res = await fetch(`/api/authors/${encodeURIComponent(name)}/tags`);
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -824,7 +937,7 @@ export async function addAuthorTag(name: string, tag: string, fetch: Fetch): Pro
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ name: tag })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -835,13 +948,13 @@ export async function removeAuthorTag(name: string, tagId: number, fetch: Fetch)
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ id: tagId })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /** The full reusable author-tag vocabulary (autocomplete + filter options). */
 export async function getAuthorTagVocab(fetch: Fetch): Promise<AuthorTagVocabItem[]> {
 	const res = await fetch('/api/author-tags');
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -859,7 +972,7 @@ export type PersonalTagVocabItem = { id: number; name: string; count: number };
  */
 export async function getPersonalTags(fetch: Fetch): Promise<PersonalTagVocabItem[]> {
 	const res = await fetch('/api/personal-tags');
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -874,7 +987,7 @@ export async function addWorkPersonalTag(
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ name: tag })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -889,7 +1002,7 @@ export async function removeWorkPersonalTag(
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ id: tagId })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 // ─── Manual tags (non-AO3 works, 2026-11-09) ─────────────────────────
@@ -903,7 +1016,7 @@ export type TagVocabItem = { id: number; name: string; count: number };
 /** One AO3 category's whole vocabulary (hidden tags included), count DESC. */
 export async function getTagVocab(category: TagCategory, fetch: Fetch): Promise<TagVocabItem[]> {
 	const res = await fetch(`/api/tag-vocab?category=${encodeURIComponent(category)}`);
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -922,7 +1035,7 @@ export async function addWorkManualTag(
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ category, name })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -937,7 +1050,7 @@ export async function removeWorkManualTag(
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ id: tagId })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 // ─── Series Pages (Part 1) ──────────────────────────────────────────
@@ -984,14 +1097,14 @@ export type WorkSeriesLink = {
 /** A series + its owned parts (the /series/[id] page). */
 export async function getSeries(id: number | string, fetch: Fetch): Promise<Series> {
 	const res = await fetch(`/api/series/${encodeURIComponent(String(id))}`);
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
 /** The series a given work belongs to (preface cross-link + fic-detail section). */
 export async function getWorkSeries(workId: string, fetch: Fetch): Promise<WorkSeriesLink[]> {
 	const res = await fetch(`/api/works/${encodeURIComponent(workId)}/series`);
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -1007,7 +1120,7 @@ export type SeriesNav = {
 /** Adjacent (position ± 1) owned parts for the reader's next/prev-part buttons. */
 export async function getSeriesNav(workId: string, fetch: Fetch): Promise<SeriesNav[]> {
 	const res = await fetch(`/api/works/${encodeURIComponent(workId)}/series-nav`);
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -1029,7 +1142,7 @@ export async function addWorkToSeries(
 			position: opts.position ?? null
 		})
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -1045,7 +1158,7 @@ export async function updateWorkSeriesPosition(
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ position })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /** Detach a work from a series (removes the link only). */
@@ -1057,25 +1170,25 @@ export async function removeWorkFromSeries(
 	const res = await fetch(`/api/works/${encodeURIComponent(workId)}/series/${seriesId}`, {
 		method: 'DELETE'
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /** Every series you own a part of (the /series index, Part 2). */
 export async function getSeriesList(fetch: Fetch): Promise<SeriesSummary[]> {
 	const res = await fetch('/api/series');
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
 /** Manual favorite-series toggle — mirrors favoriteAuthor. */
 export async function favoriteSeries(id: number, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/series/${id}/favorite`, { method: 'POST' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 export async function unfavoriteSeries(id: number, fetch: Fetch): Promise<void> {
 	const res = await fetch(`/api/series/${id}/favorite`, { method: 'DELETE' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /** Hide/show a series on the /series index (Part 2). Index-only declutter. */
@@ -1085,29 +1198,7 @@ export async function setSeriesHidden(id: number, hidden: boolean, fetch: Fetch)
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ hidden_from_index: hidden })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
-}
-
-/**
- * Per-edge alias info, returned by `GET /api/tags/<parent_id>/aliases`
- * alongside the parent metadata.
- */
-export type TagAlias = {
-	id: number;
-	name: string;
-	category: TagCategory;
-	hide_from_sidebar: number;
-};
-
-export type TagAliasList = {
-	parent: { id: number; category: TagCategory; name: string };
-	aliases: TagAlias[];
-};
-
-export async function getTagAliases(parentId: number, fetch: Fetch): Promise<TagAliasList> {
-	const res = await fetch(`/api/tags/${parentId}/aliases`);
-	if (!res.ok) throw new Error(await extractError(res));
-	return res.json();
+	if (!res.ok) throw await apiError(res);
 }
 
 /**
@@ -1123,7 +1214,7 @@ export type TagAliasEdge = {
 
 export async function getAllTagAliasEdges(fetch: Fetch): Promise<TagAliasEdge[]> {
 	const res = await fetch('/api/tag-aliases');
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	const body = (await res.json()) as { edges: TagAliasEdge[] };
 	return body.edges;
 }
@@ -1139,7 +1230,7 @@ export async function addTagAlias(
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ alias_tag_id: aliasId, hide_from_sidebar: hideFromSidebar })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /**
@@ -1154,7 +1245,7 @@ export async function setTagHidden(tagId: number, hide: boolean, fetch: Fetch): 
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ hide_from_sidebar: hide })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 export async function setTagAliasHidden(
@@ -1168,7 +1259,7 @@ export async function setTagAliasHidden(
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ hide_from_sidebar: hide })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 export async function removeTagAlias(
@@ -1177,7 +1268,7 @@ export async function removeTagAlias(
 	fetch: Fetch
 ): Promise<void> {
 	const res = await fetch(`/api/tags/${parentId}/aliases/${aliasId}`, { method: 'DELETE' });
-	if (!res.ok && res.status !== 204) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /**
@@ -1189,7 +1280,7 @@ export type AuthStatus = { passwordSet: boolean; authed: boolean };
 
 export async function getAuthStatus(fetch: Fetch): Promise<AuthStatus> {
 	const res = await fetch('/api/auth/status');
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return (await res.json()) as AuthStatus;
 }
 
@@ -1204,7 +1295,7 @@ export async function setupPassword(password: string, fetch: Fetch): Promise<voi
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ password })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /**
@@ -1218,7 +1309,7 @@ export async function login(password: string, fetch: Fetch): Promise<void> {
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ password })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /**
@@ -1236,7 +1327,7 @@ export async function changePassword(
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ currentPassword, newPassword })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /**
@@ -1249,13 +1340,13 @@ export async function removePassword(currentPassword: string, fetch: Fetch): Pro
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ currentPassword })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 /** Log out this device. Idempotent — always succeeds. */
 export async function logout(fetch: Fetch): Promise<void> {
 	const res = await fetch('/api/auth/logout', { method: 'POST' });
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 // ─── Plugins (2026-12-02) ───────────────────────────────────────────
@@ -1263,7 +1354,7 @@ export async function logout(fetch: Fetch): Promise<void> {
 /** Flipped plugin switches, `{ [pluginId]: enabled }`. Unlisted = plugin default. */
 export async function getPluginSwitches(fetch: Fetch): Promise<Record<string, boolean>> {
 	const res = await fetch('/api/plugins');
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return res.json();
 }
 
@@ -1277,7 +1368,7 @@ export async function setPluginEnabled(
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ enabled })
 	});
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 const pluginDataUrl = (pluginId: string, workId: string, key: string) =>
@@ -1291,9 +1382,9 @@ const pluginDataUrl = (pluginId: string, workId: string, key: string) =>
 export type PluginValue<T> = { value: T | null; version: string };
 
 /** Another device saved this value since we last read or wrote it (HTTP 409). */
-export class PluginConflictError extends Error {
+export class PluginConflictError extends ApiError {
 	constructor() {
-		super('This was changed on another device');
+		super('This was changed on another device', 409);
 		this.name = 'PluginConflictError';
 	}
 }
@@ -1305,7 +1396,7 @@ export async function getPluginValue<T>(
 	fetch: Fetch
 ): Promise<PluginValue<T>> {
 	const res = await fetch(pluginDataUrl(pluginId, workId, key));
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return (await res.json()) as PluginValue<T>;
 }
 
@@ -1333,7 +1424,7 @@ export async function setPluginValue(
 		keepalive: !!opts.keepalive && new TextEncoder().encode(body).length < 48_000
 	});
 	if (res.status === 409) throw new PluginConflictError();
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 	return ((await res.json()) as { version: string }).version;
 }
 
@@ -1350,7 +1441,7 @@ export async function deletePluginValue(
 		keepalive: !!opts.keepalive
 	});
 	if (res.status === 409) throw new PluginConflictError();
-	if (!res.ok) throw new Error(await extractError(res));
+	if (!res.ok) throw await apiError(res);
 }
 
 async function extractError(res: Response): Promise<string> {

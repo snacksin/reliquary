@@ -1,5 +1,4 @@
 import type { PageLoad } from './$types';
-import { error } from '@sveltejs/kit';
 import {
 	listWorks,
 	getTags,
@@ -9,6 +8,7 @@ import {
 	getAuthorTagVocab,
 	type TagCategory
 } from '$lib/api';
+import { pageError } from '$lib/loadError';
 
 // Param parsing mirrors src/routes/+page.ts (the library load). Values
 // are re-validated server-side, so this is belt-and-suspenders; kept
@@ -63,7 +63,7 @@ function parsePerPage(raw: string | null): number {
  * scoped to one author via the `author` param. The middle column and
  * right sidebar read the same tags/match_all/q/page/per_page URL params
  * as the library. 404 if the name isn't a current author (no non-trashed
- * works) — `getAuthors` is the source of truth for membership + the
+ * works): GET /api/authors/[name] answers 404 then, and also carries the
  * header's work count and favorite state.
  */
 export const load: PageLoad = async ({ params, fetch, url }) => {
@@ -78,47 +78,56 @@ export const load: PageLoad = async ({ params, fetch, url }) => {
 	// server matches it against the primary byline pseud label.
 	const pseud = url.searchParams.get('pseud') ?? '';
 
-	const [authors, filteredPage, tagGroups, detail, authorTags, tagVocab] = await Promise.all([
-		getAuthors(fetch),
-		listWorks(fetch, {
-			author,
-			pseud: pseud || undefined,
-			tags: selectedTagIds,
-			matchAll: matchAllCategories,
+	try {
+		const [detail, filteredPage, tagGroups, authorTags, tagVocab] = await Promise.all([
+			getAuthorDetail(author, fetch),
+			listWorks(fetch, {
+				author,
+				pseud: pseud || undefined,
+				tags: selectedTagIds,
+				matchAll: matchAllCategories,
+				q,
+				page,
+				perPage
+			}),
+			getTags(fetch, { author }),
+			getAuthorTags(author, fetch),
+			getAuthorTagVocab(fetch)
+		]);
+
+		// Author links: only a FicHub-only name gets the "Same author as…"
+		// picker, so only then is the whole author index fetched for its
+		// candidates.
+		const linkCandidates = detail.canLink
+			? (await getAuthors(fetch)).map((a) => a.name).filter((n) => n !== author)
+			: [];
+
+		return {
+			author: detail.author,
+			filteredPage,
+			tagGroups,
+			selectedTagIds,
+			matchAllCategories,
 			q,
-			page,
-			perPage
-		}),
-		getTags(fetch, { author }),
-		getAuthorDetail(author, fetch),
-		getAuthorTags(author, fetch),
-		getAuthorTagVocab(fetch)
-	]);
-
-	const authorRecord = authors.find((a) => a.name === author);
-	if (!authorRecord) throw error(404, 'author not found');
-
-	return {
-		author: authorRecord,
-		filteredPage,
-		tagGroups,
-		selectedTagIds,
-		matchAllCategories,
-		q,
-		pseud,
-		page: filteredPage.page,
-		perPage: filteredPage.per_page,
-		// Author Pages Part 2: left-column notes + tags.
-		notes: detail.notes,
-		// Author Identity Part A: "pseuds seen so far" with live-work counts —
-		// drives the pseud sub-filter pills (shown only when ≥2 labels).
-		pseuds: detail.pseuds,
-		// Author links: names from other sites joined onto this author, and
-		// for a FicHub-only name the "Same author as…" picker's candidates.
-		linkedAliases: detail.linkedAliases,
-		canLink: detail.canLink,
-		linkCandidates: detail.canLink ? authors.map((a) => a.name).filter((n) => n !== author) : [],
-		authorTags,
-		tagVocab
-	};
+			pseud,
+			page: filteredPage.page,
+			perPage: filteredPage.per_page,
+			// Author Pages Part 2: left-column notes + tags.
+			notes: detail.notes,
+			// Author Identity Part A: "pseuds seen so far" with live-work counts —
+			// drives the pseud sub-filter pills (shown only when ≥2 labels).
+			pseuds: detail.pseuds,
+			// Author links: names from other sites joined onto this author, and
+			// for a FicHub-only name the "Same author as…" picker's candidates.
+			linkedAliases: detail.linkedAliases,
+			canLink: detail.canLink,
+			linkCandidates,
+			authorTags,
+			tagVocab
+		};
+	} catch (e) {
+		// An unknown author 404s from getAuthorDetail (and getAuthorTags);
+		// both are ApiError 404 → this page's not-found. Anything else → 500.
+		pageError(e, 'author not found');
+	}
 };

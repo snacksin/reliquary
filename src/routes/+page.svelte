@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page as pageState } from '$app/state';
 	import { uploadEpub, removeProgress, coverUrl, type Work } from '$lib/api';
@@ -191,32 +192,32 @@
 		goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
 	}
 
-	let viewSyncDone = $state(false);
-	$effect(() => {
-		if (typeof window === 'undefined' || viewSyncDone) return;
-		viewSyncDone = true;
-		if (pageState.url.searchParams.get('view')) return; // URL wins
-		const stored = localStorage.getItem(VIEW_STORAGE_KEY);
-		if (stored !== 'grid') return; // list is the default — nothing to align
+	// One-shot URL alignment from localStorage (view, then per-page), once
+	// in the browser after hydration. onMount, not $effect: these used to be
+	// $effects guarded by a $state flag they read AND wrote themselves, and
+	// they tracked the URL — so they re-ran on every navigation just to bail.
+	onMount(() => {
 		const params = new URLSearchParams(pageState.url.searchParams);
-		params.set('view', 'grid');
-		goto(`?${params.toString()}`, { replaceState: true, keepFocus: true, noScroll: true });
-	});
-
-	let perPageSyncDone = $state(false);
-	$effect(() => {
-		if (typeof window === 'undefined' || perPageSyncDone) return;
-		perPageSyncDone = true;
-		const urlPerPage = pageState.url.searchParams.get('per_page');
-		if (urlPerPage) return; // URL wins — already aligned
-		const stored = localStorage.getItem(PER_PAGE_STORAGE_KEY);
-		if (!stored) return;
-		const n = Number.parseInt(stored, 10);
-		if (!PER_PAGE_OPTIONS.includes(n as (typeof PER_PAGE_OPTIONS)[number])) return;
-		if (n === PER_PAGE_DEFAULT) return;
-		const params = new URLSearchParams(pageState.url.searchParams);
-		params.set('per_page', String(n));
-		goto(`?${params.toString()}`, { replaceState: true, keepFocus: true, noScroll: true });
+		let changed = false;
+		// List/Grid: URL wins; list is the default, so only grid needs aligning.
+		if (!params.get('view') && localStorage.getItem(VIEW_STORAGE_KEY) === 'grid') {
+			params.set('view', 'grid');
+			changed = true;
+		}
+		// Per-page: URL wins; only a valid non-default stored value applies.
+		if (!params.get('per_page')) {
+			const n = Number.parseInt(localStorage.getItem(PER_PAGE_STORAGE_KEY) ?? '', 10);
+			if (
+				PER_PAGE_OPTIONS.includes(n as (typeof PER_PAGE_OPTIONS)[number]) &&
+				n !== PER_PAGE_DEFAULT
+			) {
+				params.set('per_page', String(n));
+				changed = true;
+			}
+		}
+		if (changed) {
+			goto(`?${params.toString()}`, { replaceState: true, keepFocus: true, noScroll: true });
+		}
 	});
 </script>
 
@@ -278,9 +279,10 @@
 								</div>
 							</a>
 							<button
+								type="button"
 								class="remove"
 								onclick={() => handleRemove(work.id)}
-								aria-label="Remove from Continue Reading"
+								aria-label="Remove {work.title} from Continue Reading"
 							>
 								×
 							</button>
@@ -489,7 +491,7 @@
 	}
 	.error {
 		flex-basis: 100%;
-		color: #b00;
+		color: var(--reader-danger);
 		margin: 0.5rem 0 0;
 	}
 	/* Neutral dedup notice (already-in-library / newer / updated), distinct
@@ -640,9 +642,9 @@
 		gap: 10px;
 		color: inherit;
 		text-decoration: none;
-		/* Leave a little gutter for the absolutely-positioned remove
-		   button so its hover/focus state never overlaps the title. */
-		padding-right: 18px;
+		/* Leave a gutter for the absolutely-positioned remove button so its
+		   hit area never overlaps the title (44px at phone width). */
+		padding-right: 32px;
 	}
 	.side-card-link:hover strong {
 		text-decoration: underline;
@@ -706,8 +708,9 @@
 		position: absolute;
 		top: 0;
 		right: 0;
-		width: 18px;
-		height: 18px;
+		/* Hit area 32px (44px on phones, below); the × glyph stays small. */
+		width: 32px;
+		height: 32px;
 		padding: 0;
 		border: none;
 		border-radius: 50%;
@@ -726,6 +729,18 @@
 	.side-card .remove:focus-visible {
 		opacity: 1;
 		color: var(--reader-heart);
+	}
+	@media (max-width: 900px) {
+		.side-card-link {
+			padding-right: 44px;
+		}
+		.side-card .remove {
+			width: 44px;
+			height: 44px;
+			font-size: 18px;
+			/* No hover on touch: show it plainly. */
+			opacity: 0.85;
+		}
 	}
 
 	/* Middle-column library list — unchanged from M1 Step 9. */

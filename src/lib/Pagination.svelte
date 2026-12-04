@@ -5,8 +5,10 @@
 	type Props = {
 		page: number;
 		totalPages: number;
+		/** Names the <nav> landmark — give each on-screen copy its own. */
+		label?: string;
 	};
-	let { page, totalPages }: Props = $props();
+	let { page, totalPages, label = 'Library pages' }: Props = $props();
 
 	/**
 	 * AO3-bookmarks-style page-number list. Shows the first and last
@@ -65,18 +67,21 @@
 </script>
 
 {#if totalPages > 1}
-	<nav class="pagination" aria-label="Library pages">
-		<a
-			class="pg-arrow"
-			class:disabled={page <= 1}
-			href={hrefFor(page - 1)}
-			aria-label="Previous page"
-			tabindex={page <= 1 ? -1 : 0}
-			aria-disabled={page <= 1}
-			onclick={(e) => page > 1 && navTo(page - 1, e)}
-		>
-			◀
-		</a>
+	<nav class="pagination" aria-label={label}>
+		<!-- A disabled arrow is a plain span (no href): nothing to follow,
+		     nothing to tab to. -->
+		{#if page > 1}
+			<a
+				class="pg-arrow"
+				href={hrefFor(page - 1)}
+				aria-label="Previous page"
+				onclick={(e) => navTo(page - 1, e)}
+			>
+				◀
+			</a>
+		{:else}
+			<span class="pg-arrow disabled" aria-hidden="true">◀</span>
+		{/if}
 		{#each pages as p, i (`${p}-${i}`)}
 			{#if p === 'ellipsis'}
 				<span class="pg-ellipsis" aria-hidden="true">…</span>
@@ -93,17 +98,18 @@
 				</a>
 			{/if}
 		{/each}
-		<a
-			class="pg-arrow"
-			class:disabled={page >= totalPages}
-			href={hrefFor(page + 1)}
-			aria-label="Next page"
-			tabindex={page >= totalPages ? -1 : 0}
-			aria-disabled={page >= totalPages}
-			onclick={(e) => page < totalPages && navTo(page + 1, e)}
-		>
-			▶
-		</a>
+		{#if page < totalPages}
+			<a
+				class="pg-arrow"
+				href={hrefFor(page + 1)}
+				aria-label="Next page"
+				onclick={(e) => navTo(page + 1, e)}
+			>
+				▶
+			</a>
+		{:else}
+			<span class="pg-arrow disabled" aria-hidden="true">▶</span>
+		{/if}
 	</nav>
 {/if}
 
@@ -150,6 +156,18 @@
 		opacity: 0.4;
 		cursor: default;
 		pointer-events: none;
+	}
+	/* Phones: 40px tap targets (the row wraps if it has to). */
+	@media (max-width: 900px) {
+		.pagination {
+			gap: 6px;
+		}
+		.pg-num,
+		.pg-arrow {
+			min-width: 40px;
+			height: 40px;
+			font-size: 0.95rem;
+		}
 	}
 	.pg-ellipsis {
 		display: inline-flex;

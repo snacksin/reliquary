@@ -9,6 +9,8 @@
 		type TagAliasEdge,
 		type TagCategory
 	} from '$lib/api';
+	import Combobox from '$lib/Combobox.svelte';
+	import ConfirmDialog from '$lib/ConfirmDialog.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -131,43 +133,24 @@
 	// with children; leaf hides, child-row (per-edge) toggles, and
 	// un-hides all apply immediately (un-hide is reversible, no
 	// warning needed). Pure UI — the PATCH is unchanged.
-	let hideConfirmDialog = $state<HTMLDialogElement | null>(null);
+	let hideConfirmOpen = $state(false);
 	let hideConfirmTag = $state<Tag | null>(null);
-	let hideConfirmCancelEl = $state<HTMLButtonElement | null>(null);
 
 	function requestToggleSelfHide(tag: Tag) {
 		const next = !isSelfHidden(tag);
 		const childCount = childEdgesByParent.get(tag.id)?.length ?? 0;
 		if (next && childCount > 0) {
 			hideConfirmTag = tag;
-			hideConfirmDialog?.showModal();
-			// Defer focus until the dialog has rendered. Cancel is the
-			// default focus — Esc/Cancel are the safe paths.
-			queueMicrotask(() => hideConfirmCancelEl?.focus());
+			hideConfirmOpen = true;
 			return;
 		}
 		void applySelfHide(tag, next);
 	}
 
-	function closeHideConfirm() {
-		// Explicit dialog.close() rather than relying on native
-		// cancel-on-Esc — same reliability pattern as the Group dialog
-		// (M2.1.5 PR #32).
-		hideConfirmDialog?.close();
-		hideConfirmTag = null;
-	}
-
 	function confirmHide() {
 		const tag = hideConfirmTag;
-		closeHideConfirm();
+		hideConfirmOpen = false;
 		if (tag) void applySelfHide(tag, true);
-	}
-
-	function hideConfirmKeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
-			e.preventDefault();
-			closeHideConfirm();
-		}
 	}
 
 	// ─── Derived indexes over the load data ─────────────────────────
@@ -314,16 +297,30 @@
 		}
 	}
 
-	async function handleRemove(edge: TagAliasEdge) {
+	// Ungroup confirm (was a native confirm()).
+	let ungroupEdge = $state<TagAliasEdge | null>(null);
+	let ungroupOpen = $state(false);
+	let ungrouping = $state(false);
+
+	function handleRemove(edge: TagAliasEdge) {
 		mutationError = null;
-		const parent = tagsById.get(edge.parent_tag_id);
-		const child = tagsById.get(edge.alias_tag_id);
-		if (!confirm(`Ungroup "${child?.name}" from "${parent?.name}"?`)) return;
+		ungroupEdge = edge;
+		ungroupOpen = true;
+	}
+
+	async function confirmUngroup() {
+		const edge = ungroupEdge;
+		if (!edge) return;
+		ungrouping = true;
 		try {
 			await removeTagAlias(edge.parent_tag_id, edge.alias_tag_id, fetch);
+			ungroupOpen = false;
 			await reloadAll();
 		} catch (e) {
+			ungroupOpen = false;
 			mutationError = e instanceof Error ? e.message : 'Failed to remove alias';
+		} finally {
+			ungrouping = false;
 		}
 	}
 
@@ -342,7 +339,6 @@
 		dialogError = null;
 		cbQuery = '';
 		cbOpen = false;
-		cbActiveIndex = 0;
 		dialog?.showModal();
 		// Defer the focus until the dialog has actually rendered. The
 		// combobox input is the entry point; opening with focus there
@@ -378,21 +374,14 @@
 			.toSorted((a, b) => a.name.localeCompare(b.name));
 	});
 
-	// ─── Search-as-you-type combobox state ──────────────────────────
+	// ─── Search-as-you-type picker (shared Combobox) ────────────────
 	//
 	// Native <select> doesn't scale past ~50 options without becoming
-	// unscannable; fandoms in particular can easily reach 200+. The
-	// combobox below is a small bespoke implementation rather than a
-	// dependency: text input + filtered listbox + arrow-key
-	// navigation + click-outside-to-close. Aria roles follow the WAI
-	// "Editable Combobox With List Autocomplete" pattern.
-	//
-	// State resets on every dialog open (handled by openAddDialog).
+	// unscannable; fandoms in particular can easily reach 200+. State
+	// resets on every dialog open (handled by openAddDialog).
 	let cbQuery = $state('');
 	let cbOpen = $state(false);
-	let cbActiveIndex = $state(0);
 	let cbInputEl = $state<HTMLInputElement | null>(null);
-	let cbListEl = $state<HTMLUListElement | null>(null);
 
 	const cbFiltered = $derived.by(() => {
 		const q = cbQuery.trim().toLowerCase();
@@ -404,98 +393,13 @@
 	 * The currently-selected child is stored as `dialogChildId` (the
 	 * id). The query string mirrors the chosen name so the field looks
 	 * settled after a pick, but typing further reopens the list and
-	 * clears the selection until the user picks again.
+	 * clears the selection until the user picks again (the submit button
+	 * stays disabled until then).
 	 */
-	function cbPick(tagId: number, tagName: string) {
-		dialogChildId = tagId;
-		cbQuery = tagName;
-		cbOpen = false;
-		cbActiveIndex = 0;
+	function cbPick(tag: Tag) {
+		dialogChildId = tag.id;
+		cbQuery = tag.name;
 	}
-
-	function cbOnInput(e: Event) {
-		cbQuery = (e.target as HTMLInputElement).value;
-		// Typing invalidates a previously-picked id; the user is
-		// re-searching. The submit button stays disabled until they
-		// pick again (or until cbQuery exactly matches one option).
-		dialogChildId = '';
-		cbActiveIndex = 0;
-		cbOpen = true;
-	}
-
-	function cbOnKeyDown(e: KeyboardEvent) {
-		const items = cbFiltered;
-		if (e.key === 'ArrowDown') {
-			e.preventDefault();
-			cbOpen = true;
-			cbActiveIndex = Math.min(cbActiveIndex + 1, items.length - 1);
-			scrollActiveIntoView();
-		} else if (e.key === 'ArrowUp') {
-			e.preventDefault();
-			cbOpen = true;
-			cbActiveIndex = Math.max(cbActiveIndex - 1, 0);
-			scrollActiveIntoView();
-		} else if (e.key === 'Enter') {
-			if (cbOpen && items[cbActiveIndex]) {
-				e.preventDefault();
-				cbPick(items[cbActiveIndex].id, items[cbActiveIndex].name);
-			}
-			// Otherwise let the form's submit handler take over.
-		} else if (e.key === 'Escape') {
-			// Two-tier escape: first dismiss the listbox if it's open;
-			// only THEN let an Esc dismiss the dialog. Native `<dialog>`
-			// cancel-on-Esc is unreliable when an input child is focused
-			// inside a modal dialog (the browser routes the keydown to
-			// the focused element first), so close the dialog explicitly
-			// rather than relying on the cancel pathway.
-			e.preventDefault();
-			if (cbOpen) {
-				cbOpen = false;
-			} else if (dialog?.open) {
-				dialog.close();
-			}
-		} else if (e.key === 'Home') {
-			if (cbOpen) {
-				e.preventDefault();
-				cbActiveIndex = 0;
-				scrollActiveIntoView();
-			}
-		} else if (e.key === 'End') {
-			if (cbOpen) {
-				e.preventDefault();
-				cbActiveIndex = items.length - 1;
-				scrollActiveIntoView();
-			}
-		}
-	}
-
-	function scrollActiveIntoView() {
-		if (typeof window === 'undefined') return;
-		queueMicrotask(() => {
-			const li = cbListEl?.querySelector<HTMLLIElement>(`li[data-index="${cbActiveIndex}"]`);
-			li?.scrollIntoView({ block: 'nearest' });
-		});
-	}
-
-	/**
-	 * Close the listbox if the user clicks outside the combobox.
-	 * Bound via window-level mousedown so any click anywhere on the
-	 * page (including the dialog backdrop) settles the state.
-	 */
-	function cbOnWindowMouseDown(e: MouseEvent) {
-		if (!cbOpen) return;
-		const target = e.target as Node | null;
-		if (!target) return;
-		const wrapper = cbInputEl?.closest('.combobox');
-		if (wrapper && wrapper.contains(target)) return;
-		cbOpen = false;
-	}
-
-	$effect(() => {
-		if (typeof window === 'undefined') return;
-		window.addEventListener('mousedown', cbOnWindowMouseDown);
-		return () => window.removeEventListener('mousedown', cbOnWindowMouseDown);
-	});
 
 	async function handleDialogSubmit(e: SubmitEvent) {
 		e.preventDefault();
@@ -676,58 +580,29 @@
 			<h2>Group a tag under <strong>{dialogParent.name}</strong></h2>
 
 			<div class="picker-label">
-				<label class="picker-text" for="combobox-input">
+				<label class="picker-text" for="group-child-input">
 					Pick a {dialogParent.category} tag
 				</label>
-				<div class="combobox">
-					<input
-						id="combobox-input"
-						bind:this={cbInputEl}
-						type="text"
-						class="combobox-input"
-						placeholder={`Search ${dialogEligible.length} ${dialogParent.category} tag${dialogEligible.length === 1 ? '' : 's'}…`}
-						autocomplete="off"
-						spellcheck="false"
-						role="combobox"
-						aria-expanded={cbOpen}
-						aria-autocomplete="list"
-						aria-controls="combobox-list"
-						aria-activedescendant={cbOpen && cbFiltered[cbActiveIndex]
-							? `combobox-opt-${cbFiltered[cbActiveIndex].id}`
-							: undefined}
-						bind:value={cbQuery}
-						oninput={cbOnInput}
-						onfocus={() => (cbOpen = true)}
-						onkeydown={cbOnKeyDown}
-					/>
-					{#if cbOpen}
-						<ul id="combobox-list" bind:this={cbListEl} class="combobox-list" role="listbox">
-							{#if cbFiltered.length === 0}
-								<li class="combobox-empty" role="presentation">No matching tags</li>
-							{:else}
-								{#each cbFiltered as opt, i (opt.id)}
-									<li
-										id="combobox-opt-{opt.id}"
-										class="combobox-option"
-										class:active={i === cbActiveIndex}
-										role="option"
-										aria-selected={i === cbActiveIndex}
-										data-index={i}
-										onmousedown={(e) => {
-											// mousedown beats the input's blur, so the
-											// list-close-on-blur doesn't fire before we pick.
-											e.preventDefault();
-											cbPick(opt.id, opt.name);
-										}}
-									>
-										<span class="opt-name">{opt.name}</span>
-										<span class="opt-count">({opt.count})</span>
-									</li>
-								{/each}
-							{/if}
-						</ul>
-					{/if}
-				</div>
+				<Combobox
+					id="group-child-input"
+					items={cbFiltered}
+					key={(t) => t.id}
+					bind:query={cbQuery}
+					bind:open={cbOpen}
+					bind:inputEl={cbInputEl}
+					onpick={cbPick}
+					oninput={() => (dialogChildId = '')}
+					onescape={() => dialog?.close()}
+					placeholder={`Search ${dialogEligible.length} ${dialogParent.category} tag${dialogEligible.length === 1 ? '' : 's'}…`}
+					size="md"
+					empty={noMatches}
+				>
+					{#snippet option(opt)}
+						<span class="opt-name">{opt.name}</span>
+						<span class="opt-count">({opt.count})</span>
+					{/snippet}
+				</Combobox>
+				{#snippet noMatches()}No matching tags{/snippet}
 			</div>
 
 			<p class="dialog-note">
@@ -755,32 +630,39 @@
 	{/if}
 </dialog>
 
-<dialog
-	bind:this={hideConfirmDialog}
-	class="hide-confirm-dialog"
+<ConfirmDialog
+	bind:open={hideConfirmOpen}
+	title={`Hide "${hideConfirmTag?.name ?? ''}"?`}
+	confirmLabel="Hide"
+	onconfirm={confirmHide}
 	onclose={() => (hideConfirmTag = null)}
-	onkeydown={hideConfirmKeydown}
 >
 	{#if hideConfirmTag}
 		{@const childCount = childEdgesByParent.get(hideConfirmTag.id)?.length ?? 0}
-		<h2>Hide "{hideConfirmTag.name}"?</h2>
 		<p>
 			This tag has {childCount} child tag{childCount === 1 ? '' : 's'} grouped under it. Hiding it removes
 			"{hideConfirmTag.name}" from the sidebar. Children stay visible per their own settings.
 		</p>
-		<div class="dialog-actions">
-			<button
-				type="button"
-				class="secondary"
-				bind:this={hideConfirmCancelEl}
-				onclick={closeHideConfirm}
-			>
-				Cancel
-			</button>
-			<button type="button" class="primary" onclick={confirmHide}>Hide</button>
-		</div>
 	{/if}
-</dialog>
+</ConfirmDialog>
+
+<ConfirmDialog
+	bind:open={ungroupOpen}
+	title="Ungroup this tag?"
+	confirmLabel="Ungroup"
+	busyLabel="Ungrouping…"
+	busy={ungrouping}
+	onconfirm={confirmUngroup}
+	onclose={() => (ungroupEdge = null)}
+>
+	{#if ungroupEdge}
+		<p>
+			"{tagsById.get(ungroupEdge.alias_tag_id)?.name}" will no longer be grouped under "{tagsById.get(
+				ungroupEdge.parent_tag_id
+			)?.name}". Both tags stay; filtering by the parent stops including it.
+		</p>
+	{/if}
+</ConfirmDialog>
 
 <style>
 	.tags-page {
@@ -853,8 +735,8 @@
 		margin: 0 0 1rem;
 		padding: 0.5rem 0.75rem;
 		background: var(--reader-card-bg);
-		border-left: 3px solid #b00;
-		color: #b00;
+		border-left: 3px solid var(--reader-danger);
+		color: var(--reader-danger);
 		font-size: 0.85rem;
 	}
 
@@ -1019,31 +901,6 @@
 		padding-bottom: 4px;
 	}
 
-	/* ─── Hide-confirmation dialog (parent tags) ─── */
-	.hide-confirm-dialog {
-		max-width: 420px;
-		width: 90vw;
-		border: 1px solid var(--reader-border);
-		border-radius: 6px;
-		background: var(--reader-bg);
-		color: var(--reader-fg);
-		padding: 1.25rem 1.5rem;
-		font-family: system-ui, sans-serif;
-	}
-	.hide-confirm-dialog::backdrop {
-		background: rgba(0, 0, 0, 0.4);
-	}
-	.hide-confirm-dialog h2 {
-		font-size: 1.05rem;
-		margin: 0 0 0.75rem;
-		font-weight: 600;
-	}
-	.hide-confirm-dialog p {
-		font-size: 0.9rem;
-		line-height: 1.5;
-		margin: 0 0 1rem;
-	}
-
 	/* ─── "Group under" modal dialog ─── */
 	.group-dialog {
 		max-width: 480px;
@@ -1076,71 +933,6 @@
 		color: var(--reader-muted);
 	}
 
-	/* ─── Combobox ─── */
-	.combobox {
-		position: relative;
-	}
-	.combobox-input {
-		width: 100%;
-		box-sizing: border-box;
-		font: inherit;
-		font-size: 0.9rem;
-		padding: 6px 8px;
-		border: 1px solid var(--reader-border);
-		border-radius: 4px;
-		background: var(--reader-bg);
-		color: var(--reader-fg);
-	}
-	.combobox-input::placeholder {
-		color: var(--reader-muted);
-		opacity: 0.7;
-	}
-	.combobox-input:focus {
-		outline: none;
-		border-color: var(--reader-accent);
-	}
-	.combobox-list {
-		position: absolute;
-		left: 0;
-		right: 0;
-		top: calc(100% + 2px);
-		max-height: 220px;
-		overflow-y: auto;
-		margin: 0;
-		padding: 4px 0;
-		list-style: none;
-		background: var(--reader-bg);
-		border: 1px solid var(--reader-border);
-		border-radius: 4px;
-		box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-		z-index: 10;
-		scrollbar-width: thin;
-	}
-	.combobox-option {
-		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 8px;
-		padding: 5px 10px;
-		font-size: 0.88rem;
-		cursor: pointer;
-		color: var(--reader-fg);
-	}
-	.combobox-option:hover,
-	.combobox-option.active {
-		background: var(--reader-card-bg);
-	}
-	.combobox-option .opt-count {
-		flex: 0 0 auto;
-		font-size: 0.8rem;
-		color: var(--reader-muted);
-	}
-	.combobox-empty {
-		padding: 5px 10px;
-		font-size: 0.85rem;
-		color: var(--reader-muted);
-		font-style: italic;
-	}
 	.dialog-note {
 		font-size: 0.85rem;
 		color: var(--reader-muted);
@@ -1162,7 +954,7 @@
 		flex: 0 0 auto;
 	}
 	.dialog-error {
-		color: #b00;
+		color: var(--reader-danger);
 		font-size: 0.85rem;
 		margin: 0 0 0.75rem;
 	}

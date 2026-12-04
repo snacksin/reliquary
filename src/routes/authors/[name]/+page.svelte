@@ -9,6 +9,7 @@
 		unlinkAlias
 	} from '$lib/api';
 	import AuthorNotesTags from '$lib/AuthorNotesTags.svelte';
+	import ConfirmDialog from '$lib/ConfirmDialog.svelte';
 	import FilterSidebar from '$lib/FilterSidebar.svelte';
 	import Pagination from '$lib/Pagination.svelte';
 	import SearchInput from '$lib/SearchInput.svelte';
@@ -94,15 +95,27 @@
 		}
 	}
 
-	async function doUnlink(alias: string) {
+	// Unlink asks first (shared ConfirmDialog; was a native confirm()).
+	let unlinkAliasName = $state<string | null>(null);
+	let unlinkOpen = $state(false);
+
+	function doUnlink(alias: string) {
 		if (linkBusy) return;
-		if (!confirm(`Unlink "${alias}"? Its fics go back to their own author page.`)) return;
+		unlinkAliasName = alias;
+		unlinkOpen = true;
+	}
+
+	async function confirmUnlink() {
+		const alias = unlinkAliasName;
+		if (!alias || linkBusy) return;
 		linkBusy = true;
 		linkError = null;
 		try {
 			await unlinkAlias(author.name, alias, fetch);
+			unlinkOpen = false;
 			await invalidateAll();
 		} catch (e) {
+			unlinkOpen = false;
 			linkError = e instanceof Error ? e.message : 'Unlink failed';
 		} finally {
 			linkBusy = false;
@@ -124,7 +137,7 @@
 	}
 </script>
 
-<svelte:head><title>Reliquary — {author.name}</title></svelte:head>
+<svelte:head><title>{author.name} — Reliquary</title></svelte:head>
 
 <main class="author-detail">
 	<p class="back"><a href="/authors">← Authors</a></p>
@@ -299,7 +312,11 @@
 						<li><WorkRow {work} /></li>
 					{/each}
 				</ul>
-				<Pagination page={data.filteredPage.page} totalPages={data.filteredPage.total_pages} />
+				<Pagination
+					page={data.filteredPage.page}
+					totalPages={data.filteredPage.total_pages}
+					label="Pages of this author's works"
+				/>
 			{/if}
 		</section>
 
@@ -313,6 +330,18 @@
 		</div>
 	</div>
 </main>
+
+<ConfirmDialog
+	bind:open={unlinkOpen}
+	title={`Unlink "${unlinkAliasName ?? ''}"?`}
+	confirmLabel="Unlink"
+	busyLabel="Unlinking…"
+	busy={linkBusy}
+	onconfirm={confirmUnlink}
+	onclose={() => (unlinkAliasName = null)}
+>
+	<p>Its fics go back to their own author page. You can link them again later.</p>
+</ConfirmDialog>
 
 <style>
 	.author-detail {
@@ -484,7 +513,7 @@
 		border-color: var(--reader-heart);
 	}
 	.error {
-		color: #b00;
+		color: var(--reader-danger);
 		font-size: 0.9rem;
 		margin: 0 0 0.75rem;
 	}

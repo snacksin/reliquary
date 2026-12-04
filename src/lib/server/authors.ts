@@ -412,19 +412,32 @@ export function isLinkableName(db: Database, name: string): boolean {
 }
 
 /**
+ * A refusal from linkAuthor / unlinkAuthor whose message is written for
+ * the user (it names only authors the user picked). The link endpoint
+ * echoes these messages and nothing else — any other thrown error stays a
+ * plain 500, so a database error's text never reaches the page.
+ */
+export class AuthorLinkError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'AuthorLinkError';
+	}
+}
+
+/**
  * Manual link (author page "Same author as…"): `alias` joins `target`.
- * Throws a plain Error with a user-facing message on a bad pair. Links that
+ * Throws an AuthorLinkError with a user-facing message on a bad pair. Links that
  * pointed AT the alias follow it to the target, so nothing is left behind
  * on a page that no longer exists (no chains).
  */
 export function linkAuthor(db: Database, alias: string, target: string): void {
-	if (alias === target) throw new Error("can't link an author to itself");
-	if (!isLinkableName(db, alias)) throw new Error('only FicHub authors can be linked');
+	if (alias === target) throw new AuthorLinkError("can't link an author to itself");
+	if (!isLinkableName(db, alias)) throw new AuthorLinkError('only FicHub authors can be linked');
 	const active = db
 		.prepare(`SELECT account FROM author_links WHERE alias = ? AND kind <> 'blocked'`)
 		.get(alias) as { account: string } | undefined;
-	if (active) throw new Error(`already linked to ${active.account}`);
-	if (!authorKeyExists(db, target)) throw new Error('no such author');
+	if (active) throw new AuthorLinkError(`already linked to ${active.account}`);
+	if (!authorKeyExists(db, target)) throw new AuthorLinkError('no such author');
 	// A target linked to ITSELF isn't a chain: an AO3 account whose name is
 	// also the byline of its non-AO3 fics (Rikhi's Drive exports) auto-links
 	// "Rikhi" → "Rikhi". Only a link to a different name blocks this one.
@@ -433,7 +446,7 @@ export function linkAuthor(db: Database, alias: string, target: string): void {
 			`SELECT 1 FROM author_links WHERE alias = ? AND kind <> 'blocked' AND account <> alias`
 		)
 		.get(target);
-	if (targetLinked) throw new Error('that author is itself linked to someone else');
+	if (targetLinked) throw new AuthorLinkError('that author is itself linked to someone else');
 
 	db.transaction(() => {
 		db.prepare(
@@ -459,7 +472,7 @@ export function unlinkAuthor(db: Database, account: string, alias: string): void
 		| { account: string; kind: string }
 		| undefined;
 	if (!link || link.kind === 'blocked' || link.account !== account) {
-		throw new Error(`${alias} isn't linked to ${account}`);
+		throw new AuthorLinkError(`${alias} isn't linked to ${account}`);
 	}
 	db.prepare(`UPDATE author_links SET kind = 'blocked' WHERE alias = ?`).run(alias);
 	refreshAuthorLinks(db);
@@ -516,6 +529,25 @@ export function authorKeyExists(db: Database, name: string): boolean {
 			)
 			.get(name, name) !== undefined
 	);
+}
+
+/**
+ * How many LIVE (non-trashed) works belong to this author key — the same
+ * membership as authorKeyExists and the same count the /api/authors index
+ * shows (a co-authored work counts once for each co-author). 0 means the
+ * author has no current works: their page is a 404, like a missing one.
+ */
+export function authorLiveWorkCount(db: Database, name: string): number {
+	return (
+		db
+			.prepare(
+				`SELECT COUNT(*) AS n FROM works w
+				  WHERE w.trashed_at IS NULL
+				    AND (EXISTS (SELECT 1 FROM work_authors wa WHERE wa.work_id = w.id AND wa.account = ?)
+				         OR (w.author = ? AND NOT EXISTS (SELECT 1 FROM work_authors wa WHERE wa.work_id = w.id)))`
+			)
+			.get(name, name) as { n: number }
+	).n;
 }
 
 /**

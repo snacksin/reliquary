@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
 	import { restoreWork, purgeWork, emptyTrash, daysUntilPurge, type TrashedWork } from '$lib/api';
+	import ConfirmDialog from '$lib/ConfirmDialog.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -36,27 +37,13 @@
 	}
 
 	// ─── Delete-forever confirm dialog (one shared dialog, target by id) ─
-	let deleteDialog = $state<HTMLDialogElement | null>(null);
-	let deleteCancelEl = $state<HTMLButtonElement | null>(null);
+	let deleteOpen = $state(false);
 	let deleteTarget = $state<TrashedWork | null>(null);
 
 	function openDelete(work: TrashedWork) {
 		actionError = null;
 		deleteTarget = work;
-		deleteDialog?.showModal();
-		queueMicrotask(() => deleteCancelEl?.focus());
-	}
-
-	function closeDelete() {
-		deleteDialog?.close();
-		deleteTarget = null;
-	}
-
-	function deleteKeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
-			e.preventDefault();
-			closeDelete();
-		}
+		deleteOpen = true;
 	}
 
 	async function confirmDelete() {
@@ -65,7 +52,7 @@
 		busyId = work.id;
 		try {
 			await purgeWork(work.id, fetch);
-			closeDelete();
+			deleteOpen = false;
 			await invalidateAll();
 		} catch (e) {
 			actionError = e instanceof Error ? e.message : 'Delete failed';
@@ -75,32 +62,19 @@
 	}
 
 	// ─── Empty-trash confirm dialog ─────────────────────────────────
-	let emptyDialog = $state<HTMLDialogElement | null>(null);
-	let emptyCancelEl = $state<HTMLButtonElement | null>(null);
+	let emptyOpen = $state(false);
 	let emptying = $state(false);
 
 	function openEmpty() {
 		actionError = null;
-		emptyDialog?.showModal();
-		queueMicrotask(() => emptyCancelEl?.focus());
-	}
-
-	function closeEmpty() {
-		emptyDialog?.close();
-	}
-
-	function emptyKeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
-			e.preventDefault();
-			closeEmpty();
-		}
+		emptyOpen = true;
 	}
 
 	async function confirmEmpty() {
 		emptying = true;
 		try {
 			await emptyTrash(fetch);
-			closeEmpty();
+			emptyOpen = false;
 			await invalidateAll();
 		} catch (e) {
 			actionError = e instanceof Error ? e.message : 'Empty trash failed';
@@ -110,7 +84,7 @@
 	}
 </script>
 
-<svelte:head><title>Reliquary — Trash</title></svelte:head>
+<svelte:head><title>Trash — Reliquary</title></svelte:head>
 
 <main class="trash-page">
 	<header>
@@ -168,44 +142,43 @@
 	{/if}
 </main>
 
-<dialog
-	bind:this={deleteDialog}
-	class="confirm-dialog"
-	onkeydown={deleteKeydown}
+<!-- A failed delete/empty keeps its dialog open with the error shown inside
+     it (the page-level banner sits behind the modal); the banner stays after
+     Cancel. -->
+<ConfirmDialog
+	bind:open={deleteOpen}
+	title="Delete forever?"
+	confirmLabel="Delete forever"
+	busyLabel="Deleting…"
+	danger
+	busy={busyId !== null}
+	error={actionError}
+	onconfirm={confirmDelete}
 	onclose={() => (deleteTarget = null)}
 >
 	{#if deleteTarget}
-		<h2>Delete forever?</h2>
 		<p>
 			“{deleteTarget.title}” and all its chapters, images, and saved edit history will be
 			permanently deleted. This can't be undone.
 		</p>
-		<div class="dialog-actions">
-			<button type="button" class="secondary" bind:this={deleteCancelEl} onclick={closeDelete}>
-				Cancel
-			</button>
-			<button type="button" class="danger" onclick={confirmDelete} disabled={busyId !== null}>
-				{busyId ? 'Deleting…' : 'Delete forever'}
-			</button>
-		</div>
 	{/if}
-</dialog>
+</ConfirmDialog>
 
-<dialog bind:this={emptyDialog} class="confirm-dialog" onkeydown={emptyKeydown}>
-	<h2>Empty Trash?</h2>
+<ConfirmDialog
+	bind:open={emptyOpen}
+	title="Empty Trash?"
+	confirmLabel="Empty Trash"
+	busyLabel="Emptying…"
+	danger
+	busy={emptying}
+	error={actionError}
+	onconfirm={confirmEmpty}
+>
 	<p>
 		All {trashed.length} fic{trashed.length === 1 ? '' : 's'} in Trash will be permanently deleted, including
 		their saved edit history. This can't be undone.
 	</p>
-	<div class="dialog-actions">
-		<button type="button" class="secondary" bind:this={emptyCancelEl} onclick={closeEmpty}>
-			Cancel
-		</button>
-		<button type="button" class="danger" onclick={confirmEmpty} disabled={emptying}>
-			{emptying ? 'Emptying…' : 'Empty Trash'}
-		</button>
-	</div>
-</dialog>
+</ConfirmDialog>
 
 <style>
 	.trash-page {
@@ -266,8 +239,8 @@
 		margin: 0 0 1rem;
 		padding: 0.5rem 0.75rem;
 		background: var(--reader-card-bg);
-		border-left: 3px solid #b00;
-		color: #b00;
+		border-left: 3px solid var(--reader-danger);
+		color: var(--reader-danger);
 		font-size: 0.85rem;
 	}
 	.empty-state {
@@ -345,62 +318,5 @@
 	.delete:hover:not(:disabled) {
 		border-color: var(--reader-heart);
 		color: var(--reader-heart);
-	}
-
-	/* Confirm dialogs — native-<dialog> idiom shared with /tags + detail. */
-	.confirm-dialog {
-		max-width: 440px;
-		width: 90vw;
-		border: 1px solid var(--reader-border);
-		border-radius: 6px;
-		background: var(--reader-bg);
-		color: var(--reader-fg);
-		padding: 1.25rem 1.5rem;
-		font-family: system-ui, sans-serif;
-	}
-	.confirm-dialog::backdrop {
-		background: rgba(0, 0, 0, 0.4);
-	}
-	.confirm-dialog h2 {
-		font-size: 1.05rem;
-		margin: 0 0 0.75rem;
-		font-weight: 600;
-	}
-	.confirm-dialog p {
-		font-size: 0.9rem;
-		line-height: 1.5;
-		margin: 0 0 1rem;
-	}
-	.dialog-actions {
-		display: flex;
-		justify-content: flex-end;
-		gap: 0.5rem;
-	}
-	.dialog-actions button {
-		font: inherit;
-		font-size: 0.9rem;
-		padding: 6px 14px;
-		border-radius: 4px;
-		cursor: pointer;
-	}
-	.dialog-actions .secondary {
-		background: transparent;
-		color: var(--reader-fg);
-		border: 1px solid var(--reader-border);
-	}
-	.dialog-actions .secondary:hover {
-		background: var(--reader-card-bg);
-	}
-	.dialog-actions .danger {
-		background: var(--reader-heart);
-		color: #fff;
-		border: 1px solid var(--reader-heart);
-	}
-	.dialog-actions .danger:hover {
-		opacity: 0.9;
-	}
-	.dialog-actions .danger:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
 	}
 </style>

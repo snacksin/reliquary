@@ -1,5 +1,6 @@
 import type { RequestHandler } from './$types';
 import { error } from '@sveltejs/kit';
+import { readForm } from '$lib/server/http';
 import { ingestEpub, IngestError, publicIngestMessage } from '$lib/server/ingest';
 
 /**
@@ -31,23 +32,7 @@ import { ingestEpub, IngestError, publicIngestMessage } from '$lib/server/ingest
  * file that errored).
  */
 export const POST: RequestHandler = async ({ request }) => {
-	let formData: FormData;
-	try {
-		formData = await request.formData();
-	} catch (e) {
-		if (
-			e &&
-			typeof e === 'object' &&
-			'status' in e &&
-			typeof (e as { status: unknown }).status === 'number'
-		) {
-			// Keep Kit's status, replace its text — the original spells out
-			// the configured byte limit (error hygiene: config stays inward).
-			const status = (e as { status: number }).status;
-			throw error(status, status === 413 ? 'upload too large (max 50 MB)' : 'request error');
-		}
-		throw error(400, 'expected multipart/form-data body');
-	}
+	const formData = await readForm(request);
 
 	const files = formData.getAll('file').filter((f): f is File => f instanceof File);
 	if (files.length === 0) {

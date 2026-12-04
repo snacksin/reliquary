@@ -41,10 +41,6 @@ export function setPluginEnabled(pluginId: string, enabled: boolean): void {
 		.run(switchKey(pluginId), enabled ? '1' : '0');
 }
 
-export function workExists(workId: string): boolean {
-	return getDb().prepare('SELECT 1 FROM works WHERE id = ?').get(workId) !== undefined;
-}
-
 /**
  * A stored value's version: its `updated_at`, written with millisecond
  * precision. Opaque to clients. `''` means "nothing stored". Used for the
