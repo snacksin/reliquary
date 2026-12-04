@@ -98,6 +98,17 @@ export function startNightly(getDb: () => Database.Database): void {
 			} catch (e) {
 				console.error('[nightly] session sweep failed', e);
 			}
+			// Index upkeep (2026-12-04): merge the search indexes' small
+			// segments, and let SQLite refresh its query-planner statistics.
+			// Both are cheap and only touch index internals.
+			try {
+				for (const t of ['works_fts', 'notes_fts', 'authors_fts']) {
+					db.prepare(`INSERT INTO ${t}(${t}) VALUES ('optimize')`).run();
+				}
+				db.pragma('optimize');
+			} catch (e) {
+				console.error('[nightly] index upkeep failed', e);
+			}
 			if (backupDir) {
 				try {
 					const r = await createBackup({ db, destDir: backupDir, keep });

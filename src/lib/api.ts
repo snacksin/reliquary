@@ -336,19 +336,17 @@ export async function listWorks(fetch: Fetch, opts?: ListOpts): Promise<WorksPag
 }
 
 /**
- * Fetch the full library as a flat array (no pagination). Used by the
- * library page's Continue Reading + Favorites sections, which derive
- * their subsets from the full set client-side and can't be sliced to
- * a single page. Pass `tags` / `matchAll` to filter at the source if
- * needed — but the library page deliberately fetches this unfiltered
- * so CR + Favs surface in-progress / favorited fics regardless of
- * the current tag filter.
+ * What the library page's left column needs (GET /api/works?shelves=1):
+ * every live work with reading progress or a heart, plus the live library
+ * total. Which rows actually show on Continue Reading / Favorites is still
+ * decided client-side ($lib/reading). Replaces fetching the whole library
+ * on every library navigation (2026-12-04).
  */
-export async function listAllWorks(fetch: Fetch, opts?: ListOpts): Promise<Work[]> {
-	const search = buildListParams(opts);
-	search.set('paginate', 'false');
-	const res = await fetch(`/api/works?${search.toString()}`);
-	if (!res.ok) throw new Error(`GET /api/works failed: ${res.status}`);
+export type Shelves = { works: Work[]; total: number };
+
+export async function getShelves(fetch: Fetch): Promise<Shelves> {
+	const res = await fetch('/api/works?shelves=1');
+	if (!res.ok) throw new Error(await extractError(res));
 	return res.json();
 }
 

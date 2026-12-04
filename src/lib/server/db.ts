@@ -2,13 +2,14 @@ import Database from 'better-sqlite3';
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { backfillIdentity } from './identity';
-import { purgeExpired } from './purge';
+
 import { purgeExpiredSessions } from './session';
 import { backfillSeries } from './series';
 import { backfillSource, backfillSourceUrl, backfillWebnovelSourceUrl } from './source';
 import { backfillDecodeText, backfillFixHeadings } from './textdecode';
 import { backfillAuthorIdentity } from './authors';
 import { backfillClearFichubSkins, backfillStripCalibreSkins } from './skincleanup';
+import { purgeExpired, sweepWorkLeftovers } from './purge';
 
 let cached: Database.Database | undefined;
 
@@ -25,6 +26,12 @@ export function getDb(): Database.Database {
 	// write action (trash/restore, upload) should ride out that brief
 	// lock rather than 500.
 	db.pragma('busy_timeout = 5000');
+	// WAL + NORMAL is SQLite's recommended pairing: still crash-safe (a
+	// power cut can lose only the last commit or two, never corrupt the
+	// file), without an fsync on every single commit. FULL was the
+	// default and made each small write a real disk sync — slow on the
+	// Pi's USB SSD. (Data + speed pass, 2026-12-04.)
+	db.pragma('synchronous = NORMAL');
 
 	db.exec(`
 		CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -129,11 +136,10 @@ export function getDb(): Database.Database {
 	// the reader showed literal "&amp;"). Runs after backfillIdentity —
 	// identity hashes must be stamped from raw bytes before any file here
 	// changes. Idempotent + candidate-scoped via DB titles; guarded.
-	try {
-		backfillFixHeadings(db);
-	} catch (e) {
-		console.error('[heading-fix] failed', e);
-	}
+	// Done-marker (2026-12-04): new uploads are fixed at ingest, so once a
+	// clean pass has run there is nothing left to find — and the pass read
+	// ~7,400 chapter files on EVERY boot. Re-runs only if it hit errors.
+	runOnce(db, 'backfill:heading-fix:v1', '[heading-fix]', () => backfillFixHeadings(db));
 
 	// Author Identity Part A: one-shot work_authors backfill from stored
 	// wrappers + the authors-table re-key to account keys. Runs AFTER the
@@ -148,11 +154,9 @@ export function getDb(): Database.Database {
 	// Skin cleanup (2026-09-15): strip Calibre's boilerplate stylesheet from
 	// the skins extracted before ingest learned to filter it. Files +
 	// works.skin_path only; guarded so it can never block boot.
-	try {
-		backfillStripCalibreSkins(db);
-	} catch (e) {
-		console.error('[skin-cleanup] failed', e);
-	}
+	// Done-marker: ingest filters new skins itself (same reasoning as the
+	// heading fix above).
+	runOnce(db, 'backfill:calibre-skins:v1', '[skin-cleanup]', () => backfillStripCalibreSkins(db));
 	// FicHub skin cleanup (2026-11-08): FicHub's own stylesheet was stored as
 	// a skin and turned fics white. Same guard and footprint as above.
 	try {
@@ -171,6 +175,15 @@ export function getDb(): Database.Database {
 		console.error('[purge] failed', e);
 	}
 
+	// Data + speed pass (2026-12-04): remove upload leftovers in
+	// data/works/ (staging folders and swap backups from an update that
+	// was interrupted). Files only; guarded.
+	try {
+		sweepWorkLeftovers();
+	} catch (e) {
+		console.error('[leftovers] failed', e);
+	}
+
 	// M2.2 Step 2: sweep expired login sessions. Housekeeping only (the
 	// session lookup's expires_at predicate is the real boundary), and
 	// outside the CR contract for the same reason as purgeExpired —
@@ -182,4 +195,25 @@ export function getDb(): Database.Database {
 	}
 
 	return db;
+}
+
+/**
+ * Run a boot backfill once, then remember it in app_config so later boots
+ * skip it. `pass` returns how many items it had to skip because of an
+ * error; the marker is only written when that is 0, so a failing pass
+ * keeps retrying on later boots. Guarded like every other boot pass.
+ */
+function runOnce(db: Database.Database, key: string, label: string, pass: () => number): void {
+	try {
+		if (db.prepare('SELECT 1 FROM app_config WHERE key = ?').get(key)) return;
+		const errors = pass();
+		if (errors === 0) {
+			db.prepare(
+				`INSERT INTO app_config (key, value, updated_at) VALUES (?, 'done', CURRENT_TIMESTAMP)
+				 ON CONFLICT(key) DO NOTHING`
+			).run(key);
+		}
+	} catch (e) {
+		console.error(`${label} failed`, e);
+	}
 }

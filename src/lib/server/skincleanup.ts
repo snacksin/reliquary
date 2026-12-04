@@ -44,8 +44,9 @@ export function backfillClearFichubSkins(db: Database): void {
  * One-shot (idempotent) boot backfill: strip Calibre boilerplate from the
  * skins WS Part 2 auto-extracted before the filter existed (2026-09-15).
  * Companion to `stripCalibreBoilerplate` at ingest (ingest.ts), same idiom
- * as backfillDecodeText: no skip-marker column, because a second boot
- * finds no `.calibre` rules and rewrites 0 files.
+ * as backfillDecodeText: a second pass finds no `.calibre` rules and
+ * rewrites 0 files. db.ts runs it once, then skips it via an app_config
+ * done-marker (2026-12-04); returns the error count.
  *
  * Scope: `skin_source = 'epub'` only. Pasted ('manual') skins are the
  * user's and come from AO3 pages, which never carry Calibre rules.
@@ -58,7 +59,7 @@ export function backfillClearFichubSkins(db: Database): void {
  * CR-invisible: touches works.skin_path / skin_source and files only —
  * nothing the Continue Reading projection derives from.
  */
-export function backfillStripCalibreSkins(db: Database): void {
+export function backfillStripCalibreSkins(db: Database): number {
 	const rows = db
 		.prepare(`SELECT id, skin_path FROM works WHERE skin_source = 'epub' AND skin_path IS NOT NULL`)
 		.all() as { id: string; skin_path: string }[];
@@ -66,6 +67,7 @@ export function backfillStripCalibreSkins(db: Database): void {
 	const clear = db.prepare(`UPDATE works SET skin_path = NULL, skin_source = NULL WHERE id = ?`);
 	let cleared = 0;
 	let trimmed = 0;
+	let errors = 0;
 	for (const r of rows) {
 		try {
 			let css: string;
@@ -93,9 +95,11 @@ export function backfillStripCalibreSkins(db: Database): void {
 			}
 		} catch (e) {
 			console.error(`[skin-cleanup] skip ${r.id}:`, e instanceof Error ? e.message : e);
+			errors += 1;
 		}
 	}
 	if (cleared > 0 || trimmed > 0) {
 		console.log(`[skin-cleanup] ${cleared} boilerplate skins removed, ${trimmed} trimmed`);
 	}
+	return errors;
 }

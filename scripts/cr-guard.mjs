@@ -53,7 +53,9 @@ const rows = db
 		        COALESCE(rp.max_read_chapter, -1) AS max_read_chapter,
 		        COALESCE(rp.dismissed_at, '')     AS dismissed_at,
 		        rp.updated_at,
-		        COALESCE(w.chapters_updated_at, '') AS chapters_updated_at
+		        COALESCE(w.chapters_updated_at, '') AS chapters_updated_at,
+		        COALESCE(rp.last_scroll_permille, -1) AS last_scroll_permille,
+		        w.chapter_count
 		   FROM reading_progress rp
 		   JOIN works w ON w.id = rp.work_id
 		  WHERE w.trashed_at IS NULL
@@ -70,7 +72,14 @@ const lines = rows.map((r) =>
 		r.max_read_chapter,
 		r.dismissed_at,
 		r.updated_at,
-		r.chapters_updated_at
+		r.chapters_updated_at,
+		// Added 2026-12-04: "finished" is max_read_chapter >= chapter_count,
+		// and the cross-device handoff restores from last_scroll_permille,
+		// so a pass that moved either changed CR without this guard
+		// noticing. Snapshots saved before this line was added always
+		// differ once; re-save.
+		r.last_scroll_permille,
+		r.chapter_count
 	].join('|')
 );
 const snapshot = lines.join('\n') + '\n';

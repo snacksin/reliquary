@@ -373,6 +373,37 @@ const SEARCH_CLAUSE = `w.id IN (
 
 export const GET: RequestHandler = ({ url }) => {
 	const db = getDb();
+
+	// `shelves=1` (data + speed pass, 2026-12-04): what the library page's
+	// left column needs and nothing more — every live work that could be
+	// on Continue Reading (has a reading_progress row) or Favorites, plus
+	// the live library total for the "X of Y works" count. The page used
+	// to fetch the WHOLE library (paginate=false, ~4,700 rows, summaries
+	// and notes included, several MB) on every search keystroke, filter
+	// click and page flip just to derive those two short lists. Which of
+	// these rows actually show stays the client's call (inContinueReading
+	// / crSortKey in $lib/reading), unchanged. Ignores every other param.
+	if (url.searchParams.get('shelves') === '1') {
+		const rows = db
+			.prepare(
+				`SELECT ${SELECT_COLUMNS}
+				   FROM works w
+				   LEFT JOIN reading_progress rp ON rp.work_id = w.id
+				   LEFT JOIN ratings rt ON rt.work_id = w.id
+				   LEFT JOIN notes n ON n.work_id = w.id
+				  WHERE w.trashed_at IS NULL
+				    AND (rp.work_id IS NOT NULL OR w.favorited_at IS NOT NULL)
+				  ORDER BY w.ingested_at DESC`
+			)
+			.all() as Row[];
+		const total = (
+			db.prepare('SELECT COUNT(*) AS n FROM works WHERE trashed_at IS NULL').get() as {
+				n: number;
+			}
+		).n;
+		return json({ works: rows.map(rowToWork), total });
+	}
+
 	const tagIds = parseTagIds(url.searchParams.get('tags'));
 	const matchAll = parseMatchAll(url.searchParams.get('match_all'));
 	const ftsQuery = sanitizeFtsQuery(url.searchParams.get('q'));
@@ -464,11 +495,11 @@ export const GET: RequestHandler = ({ url }) => {
 	`;
 	const baseParams = whereParams;
 
-	// `paginate=false` returns the flat array — used by the library
-	// page's Continue Reading + Favorites lists, which derive their
-	// subsets from the full unfiltered set client-side and can't be
-	// sliced to a page. Default path returns the new paginated shape
-	// with metadata.
+	// `paginate=false` returns the flat array (every match, no paging).
+	// The library page used it for Continue Reading + Favorites until
+	// 2026-12-04; it now uses `shelves=1` above. Kept for scripts and
+	// one-off lookups. Default path returns the paginated shape with
+	// metadata.
 	if (!paginate) {
 		const rows = db
 			.prepare(`SELECT ${SELECT_COLUMNS} ${baseSql} ORDER BY w.ingested_at DESC`)

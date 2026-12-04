@@ -103,7 +103,8 @@ export function backfillDecodeText(db: Database): void {
  *   title), so only rows whose title carries an encodable character
  *   (& < > " ') can have the artifact — ~1% of chapter rows. Each
  *   candidate file is read, normalized, and rewritten only on change, so
- *   a second boot rewrites 0 files (textdecode idiom, no skip-marker).
+ *   a second pass rewrites 0 files. db.ts runs it once and then skips it
+ *   via an app_config done-marker (2026-12-04); returns the error count.
  * - `works.content_hash` is intentionally NOT recomputed: dedup identity
  *   is hash-from-raw (see ingest.ts) and this pass must never move it.
  *   `chapters.content_hash` (the per-chapter edit-detection baseline) IS
@@ -119,7 +120,7 @@ export function backfillDecodeText(db: Database): void {
  * (none exist today) would get its raw-based identity hash before any
  * file here changes.
  */
-export function backfillFixHeadings(db: Database): void {
+export function backfillFixHeadings(db: Database): number {
 	const candidates = db
 		.prepare(
 			`SELECT c.id, c.work_id, c.content_path FROM chapters c
@@ -133,6 +134,7 @@ export function backfillFixHeadings(db: Database): void {
 
 	const restamp = db.prepare(`UPDATE chapters SET content_hash = ? WHERE id = ?`);
 	let filesFixed = 0;
+	let errors = 0;
 	for (const c of candidates) {
 		try {
 			const html = readFileSync(c.content_path, 'utf8');
@@ -143,9 +145,11 @@ export function backfillFixHeadings(db: Database): void {
 			filesFixed += 1;
 		} catch (e) {
 			console.error(`[heading-fix] skip ${c.content_path}:`, e instanceof Error ? e.message : e);
+			errors += 1;
 		}
 	}
 	if (filesFixed > 0) {
 		console.log(`[heading-fix] normalized ${filesFixed} chapter files`);
 	}
+	return errors;
 }
