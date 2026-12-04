@@ -58,7 +58,7 @@
 		const input = e.target as HTMLInputElement;
 		const files = input.files ? Array.from(input.files) : [];
 		input.value = ''; // reset so picking the same files again triggers change
-		handleFiles(files);
+		void handleFiles(files);
 	}
 
 	function dismiss() {

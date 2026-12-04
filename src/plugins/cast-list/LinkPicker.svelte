@@ -15,7 +15,7 @@
 
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { X } from 'lucide-svelte';
+	import { X } from '@lucide/svelte';
 	import { TYPES, TYPE_ORDER, type Board } from './board';
 	import LineSample from './LineSample.svelte';
 

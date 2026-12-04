@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronDown, ChevronUp } from 'lucide-svelte';
+	import { ChevronDown, ChevronUp } from '@lucide/svelte';
 	import { createPluginStore } from './store';
 	import type { PanelLayout, PluginWork, ReliquaryPlugin } from './types';
 

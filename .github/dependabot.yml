@@ -1,0 +1,34 @@
+# Weekly dependency updates, grouped so one week's small bumps arrive as
+# one or two PRs instead of six that conflict with each other.
+# Big version jumps of the framework and native pieces are held back:
+# each one is planned as its own step (adapter, rebuilds on the Pi, etc.).
+# Security updates still arrive as soon as GitHub finds them.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      runtime-minor:
+        dependency-type: production
+        update-types: [minor, patch]
+      dev-minor:
+        dependency-type: development
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: '@sveltejs/*'
+        update-types: [version-update:semver-major]
+      - dependency-name: better-sqlite3
+        update-types: [version-update:semver-major]
+      - dependency-name: argon2
+        update-types: [version-update:semver-major]
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

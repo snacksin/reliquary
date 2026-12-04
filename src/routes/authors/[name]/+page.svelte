@@ -14,7 +14,7 @@
 	import Pagination from '$lib/Pagination.svelte';
 	import SearchInput from '$lib/SearchInput.svelte';
 	import WorkRow from '$lib/WorkRow.svelte';
-	import { Heart } from 'lucide-svelte';
+	import { Heart } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -47,7 +47,7 @@
 		else params.delete('pseud');
 		params.delete('page');
 		const qs = params.toString();
-		goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
+		void goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
 	}
 
 	// Optimistic favorite toggle, reverted by invalidateAll on settle.
@@ -133,7 +133,7 @@
 		else params.set('per_page', String(next));
 		params.delete('page');
 		const qs = params.toString();
-		goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
+		void goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
 	}
 </script>
 
@@ -236,7 +236,7 @@
 						class="link-form"
 						onsubmit={(e) => {
 							e.preventDefault();
-							doLink();
+							void doLink();
 						}}
 					>
 						<input

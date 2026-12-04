@@ -24,7 +24,7 @@ const file = args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1] !
 const toIdx = args.indexOf('--to');
 const target = toIdx >= 0 ? args[toIdx + 1] : undefined;
 
-/** @param {string} msg */
+/** @param {string} msg @returns {never} */
 function die(msg) {
 	console.error(`restore refused: ${msg}`);
 	process.exit(1);

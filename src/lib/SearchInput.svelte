@@ -64,7 +64,7 @@
 		else params.delete('q');
 		params.delete('page');
 		const qs = params.toString();
-		goto(qs ? `?${qs}` : '?', {
+		void goto(qs ? `?${qs}` : '?', {
 			keepFocus: true,
 			noScroll: true,
 			replaceState: true

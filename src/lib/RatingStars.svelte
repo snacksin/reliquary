@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Star } from 'lucide-svelte';
+	import { Star } from '@lucide/svelte';
 
 	/**
 	 * Personal star rating control (you-layer), split out of the work page.

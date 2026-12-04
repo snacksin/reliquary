@@ -1,4 +1,4 @@
-import type { Component, ComponentType } from 'svelte';
+import type { Component } from 'svelte';
 
 /**
  * Plugins (2026-12-02). A plugin is a folder under src/plugins/<id>/ whose
@@ -18,10 +18,9 @@ export interface ReliquaryPlugin {
 	name: string;
 	/** One sentence, shown on the /plugins page. */
 	description: string;
-	/** A lucide-svelte icon, shown on the reader button and the /plugins page. */
-	// ComponentType (deprecated in Svelte 5) because lucide-svelte 1.x icons
-	// are still class components; switch to Component with @lucide/svelte.
-	icon: ComponentType;
+	/** An @lucide/svelte icon, shown on the reader button and the /plugins page. */
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each icon has its own props type
+	icon: Component<any>;
 	defaultEnabled: boolean;
 	/** When set, the reader shows a button that opens this in the side drawer. */
 	readerPanel?: Component<ReaderPanelProps>;

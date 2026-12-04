@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { favoriteSeries, unfavoriteSeries, setSeriesHidden, type SeriesSummary } from '$lib/api';
-	import { Heart, Eye, EyeOff } from 'lucide-svelte';
+	import { Heart, Eye, EyeOff } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
