@@ -1,7 +1,13 @@
 import type { RequestHandler } from './$types';
 import { error } from '@sveltejs/kit';
 import { NoPasswordSetError, verifyPassword } from '$lib/server/auth';
-import { checkLoginAllowed, clearLoginFailures, recordLoginFailure } from '$lib/server/ratelimit';
+import {
+	beginLoginAttempt,
+	checkLoginAllowed,
+	clearLoginFailures,
+	endLoginAttempt,
+	recordLoginFailure
+} from '$lib/server/ratelimit';
 import { createSession } from '$lib/server/session';
 
 /**
@@ -37,6 +43,12 @@ export const POST: RequestHandler = async (event) => {
 		throw error(429, `too many attempts — try again in ${wait}s`);
 	}
 
+	// Flood guard: only a couple of verifies may queue per source (see
+	// ratelimit.ts). Same message shape as above, so the login page shows
+	// its usual short countdown.
+	if (!beginLoginAttempt(source)) {
+		throw error(429, 'too many attempts — try again in 2s');
+	}
 	let ok: boolean;
 	try {
 		ok = await verifyPassword(body.password);
@@ -45,6 +57,8 @@ export const POST: RequestHandler = async (event) => {
 			throw error(409, 'no password set');
 		}
 		throw e;
+	} finally {
+		endLoginAttempt(source);
 	}
 	if (!ok) {
 		recordLoginFailure(source);

@@ -3,9 +3,11 @@
  * CSRF-contract guard — the standing harness for the dynamic
  * same-origin check in src/hooks.server.ts (M2.2 Step 5A).
  *
- * Contract under test: form-content-type POST/PUT/PATCH/DELETE must
- * carry an Origin header whose host equals the request's own host;
- * everything else (JSON in particular) is untouched. Kit's build-time
+ * Contract under test: form-content-type (or content-type-less)
+ * POST/PUT/PATCH/DELETE must carry an Origin header whose host equals the
+ * request's own host; a browser's Sec-Fetch-Site other than same-origin /
+ * none is refused for any type; everything else (JSON from scripts in
+ * particular) is untouched. Kit's build-time
  * check is disabled (svelte.config.js trustedOrigins: ['*']), so THIS
  * script is what makes a regression in our replacement loud.
  *
@@ -94,6 +96,53 @@ const jsonRes = await fetch(`${base}/api/auth/logout`, {
 	headers: { origin: 'http://evil.example', 'content-type': 'application/json' }
 });
 report('JSON request exempt (kit parity)', jsonRes.status === 204, `got ${jsonRes.status}`);
+
+// Safety pass (2026-12-04): a mutating request with NO content type is
+// treated like a form (a cross-site `no-cors` fetch can send one without
+// a preflight). Logout is the target again: refused here means 403
+// before it runs; with our own origin it reaches logout's 204.
+async function bareProbe(origin, extra = {}) {
+	const headers = { ...extra };
+	if (origin !== undefined) headers.origin = origin;
+	const res = await fetch(`${base}/api/auth/logout`, { method: 'POST', headers });
+	return { status: res.status, body: await res.text() };
+}
+const bareEvil = await bareProbe('http://evil.example');
+report(
+	'no-content-type POST with evil origin refused',
+	isOurCsrf403(bareEvil),
+	`got ${bareEvil.status}`
+);
+const bareOk = await bareProbe(`http://${host}`);
+report(
+	'no-content-type POST with own origin passes',
+	bareOk.status === 204,
+	`got ${bareOk.status}`
+);
+
+// Sec-Fetch-Site: browsers say where a request came from. Anything but
+// same-origin / none is refused, JSON included.
+async function siteProbe(site) {
+	const res = await fetch(`${base}/api/auth/logout`, {
+		method: 'POST',
+		headers: {
+			'content-type': 'application/json',
+			'sec-fetch-site': site,
+			origin: `http://${host}`
+		}
+	});
+	return { status: res.status, body: await res.text() };
+}
+for (const site of ['cross-site', 'same-site']) {
+	const r = await siteProbe(site);
+	report(`Sec-Fetch-Site: ${site} JSON refused`, isOurCsrf403(r), `got ${r.status}`);
+}
+const sameOrigin = await siteProbe('same-origin');
+report(
+	'Sec-Fetch-Site: same-origin JSON passes',
+	sameOrigin.status === 204,
+	`got ${sameOrigin.status}`
+);
 
 console.log(fails === 0 ? `csrf-guard OK against ${base}` : `csrf-guard: ${fails} FAILURES`);
 process.exit(fails === 0 ? 0 : 1);

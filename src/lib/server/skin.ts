@@ -44,21 +44,50 @@ function splitDeclarations(body: string): string[] {
 	return out;
 }
 
+/**
+ * Undo CSS escapes (`\72` → `r`, `\(` → `(`), for CHECKING only: the
+ * browser reads `u\72l(` as `url(` and `posit\69on` as `position`, so the
+ * scrubbers below must see what the browser will see (safety pass,
+ * 2026-12-04). The stored text keeps its escapes, so AO3 skins' legit
+ * `content: "\201C"` curly quotes survive untouched.
+ */
+function decodeCssEscapes(text: string): string {
+	return text
+		.replace(/\\\r?\n/g, '')
+		.replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_m, hex: string) => {
+			const cp = parseInt(hex, 16);
+			return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '\uFFFD';
+		})
+		.replace(/\\(.)/g, '$1');
+}
+
+/** True when every url( reference in the (decoded) text is a data: URI. */
+function onlyDataUrls(decoded: string): boolean {
+	for (const m of decoded.matchAll(/url\(\s*['"]?\s*/gi)) {
+		const rest = decoded.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 5);
+		if (rest.toLowerCase() !== 'data:') return false;
+	}
+	return true;
+}
+
 /** One declaration survives only if it can't reach out of the sandbox. */
 function sanitizeDeclarations(body: string): string {
 	const kept: string[] = [];
 	for (const decl of splitDeclarations(body)) {
 		const d = decl.trim();
 		if (!d || !d.includes(':')) continue;
-		if (/expression\s*\(|behavior\s*:|-moz-binding|javascript\s*:/i.test(d)) continue;
+		const plain = decodeCssEscapes(d);
+		if (/expression\s*\(|behavior\s*:|-moz-binding|javascript\s*:/i.test(plain)) continue;
+		// A brace inside a declaration is CSS nesting (`& { … }`) smuggling
+		// a whole rule past these checks.
+		if (/[{}]/.test(plain)) continue;
 		// url() allowed only when EVERY reference is a data: URI.
-		const urls = [...d.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi)];
-		if (urls.length > 0 && !urls.every((u) => u[2].trim().toLowerCase().startsWith('data:'))) {
-			continue;
-		}
+		if (!onlyDataUrls(plain)) continue;
+		// Other ways to fetch a remote file without writing url(.
+		if (/image-set\s*\(|(?:^|[^\w-])src\s*\(|element\s*\(/i.test(plain)) continue;
 		// position:fixed escapes the reader column; everything else stays
-		// contained by #workskin's relative+isolate context.
-		if (/^position\s*:\s*fixed\b/i.test(d)) continue;
+		// contained by #workskin's relative+isolate+contain context.
+		if (/^position\s*:\s*fixed\b/i.test(plain)) continue;
 		kept.push(d);
 	}
 	return kept.join('; ');
@@ -71,7 +100,10 @@ function scopeSelectors(selectorList: string): string {
 		.map((sel) => {
 			let s = sel.trim();
 			if (!s) return '';
-			if (/^#workskin\b/.test(s)) return s; // already the AO3 idiom
+			// Already the AO3 idiom — unless it reaches SIDEWAYS out of the
+			// container (`#workskin ~ x`, `#workskin + x`), which then gets the
+			// normal prefix and matches nothing.
+			if (/^#workskin(?![\w-])/.test(s) && !/^#workskin\s*[~+]/.test(s)) return s;
 			// A leading html/body token becomes the container itself.
 			s = s.replace(/^(?:html|body)(?![\w-])\s*/i, '');
 			return s ? `#workskin ${s}` : '#workskin';

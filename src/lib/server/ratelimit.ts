@@ -75,3 +75,34 @@ export function recordLoginFailure(source: string): void {
 export function clearLoginFailures(source: string): void {
 	sources.delete(source);
 }
+
+/**
+ * In-flight cap (safety pass, 2026-12-04). Failures are only recorded
+ * AFTER a verify finishes, so a burst of parallel attempts would all pass
+ * checkLoginAllowed and queue up behind the serialized 64 MiB verify —
+ * a flood that stalls every new login for minutes. So: at most
+ * MAX_PENDING_PER_SOURCE attempts per source and MAX_PENDING_TOTAL overall
+ * may be waiting on a verify at once; extras get a short 429.
+ * A person typing a password never has more than one in flight.
+ */
+const MAX_PENDING_PER_SOURCE = 2;
+const MAX_PENDING_TOTAL = 6;
+const pending = new Map<string, number>();
+let pendingTotal = 0;
+
+/** Claim a verify slot; false when the source or the server is busy. */
+export function beginLoginAttempt(source: string): boolean {
+	const mine = pending.get(source) ?? 0;
+	if (mine >= MAX_PENDING_PER_SOURCE || pendingTotal >= MAX_PENDING_TOTAL) return false;
+	pending.set(source, mine + 1);
+	pendingTotal += 1;
+	return true;
+}
+
+/** Release a slot claimed by beginLoginAttempt (always, in a finally). */
+export function endLoginAttempt(source: string): void {
+	const mine = pending.get(source) ?? 0;
+	if (mine <= 1) pending.delete(source);
+	else pending.set(source, mine - 1);
+	pendingTotal = Math.max(0, pendingTotal - 1);
+}

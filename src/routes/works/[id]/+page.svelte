@@ -1067,6 +1067,11 @@
 		padding: 0.75rem 1rem;
 		border-radius: 4px;
 		margin: 1rem 0;
+		/* Fic-derived HTML: keep any position:fixed inside the box (see
+		   #workskin in Reader.svelte). */
+		position: relative;
+		isolation: isolate;
+		contain: layout;
 	}
 	.summary :global(p) {
 		margin: 0.5rem 0;

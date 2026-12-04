@@ -7,10 +7,39 @@ const config = {
 		runes: ({ filename }) => (filename.split(/[/\\]/).includes('node_modules') ? undefined : true)
 	},
 	kit: {
-		// adapter-auto only supports some environments, see https://svelte.dev/docs/kit/adapter-auto for a list.
-		// If your environment is not supported, or you settled on a specific environment, switch out the adapter.
-		// See https://svelte.dev/docs/kit/adapters for more information about adapters.
 		adapter: adapter(),
+		// Safety pass (2026-12-04): a Content-Security-Policy on every page.
+		// Fic HTML is sanitized before it's served; this is the second wall
+		// if anything ever slips through: no script runs unless Kit stamped
+		// it with this response's nonce (or it's the reader's fixed skin
+		// gate, allowed by hash), nothing is sent to other sites, and no
+		// form can post off-site.
+		//  - style-src keeps 'unsafe-inline': fics live on style="…", and
+		//    with it present Kit adds no style nonce (a nonce would make
+		//    browsers ignore 'unsafe-inline' and strip every fic's styling).
+		//  - img-src/media-src allow http/https: fics hotlink images.
+		//  - app.html's inline boot script carries nonce="%sveltekit.nonce%".
+		//  - The sha256 is SKIN_GATE in src/lib/Reader.svelte. Change that
+		//    script and this hash must change with it (the reader's console
+		//    shows a CSP error if they drift, and hide-styles stops pre-
+		//    hiding the skin before first paint).
+		csp: {
+			mode: 'auto',
+			directives: {
+				'default-src': ['self'],
+				'script-src': ['self', 'sha256-e5yfeJmepImr/OzHrpNhxvJDqSLSvgsY3D4oqpGwT4w='],
+				'style-src': ['self', 'unsafe-inline'],
+				'img-src': ['self', 'data:', 'blob:', 'https:', 'http:'],
+				'media-src': ['self', 'data:', 'blob:', 'https:', 'http:'],
+				'font-src': ['self', 'data:'],
+				'connect-src': ['self'],
+				'object-src': ['none'],
+				'frame-src': ['none'],
+				'frame-ancestors': ['none'],
+				'base-uri': ['none'],
+				'form-action': ['self']
+			}
+		},
 		csrf: {
 			// ⚠️ CSRF PROTECTION IS NOT OFF — IT MOVED. (M2.2 Step 5A)
 			//

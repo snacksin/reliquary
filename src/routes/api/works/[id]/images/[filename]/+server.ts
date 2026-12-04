@@ -26,9 +26,28 @@ function isSafeFilename(name: string): boolean {
 	return true;
 }
 
+/**
+ * Work ids are UUIDs. Kit decodes `%2F` inside a route param, so an
+ * unchecked `[id]` could walk out of data/works/ (safety pass, 2026-12-04).
+ */
+const WORK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Image bytes come straight out of untrusted EPUBs. An SVG can carry a
+ * <script>, and fic text can link to it, so opening the image as a page
+ * would run that script on this site, logged in. These headers make the
+ * browser treat any image opened on its own as an inert, sandboxed
+ * document. Inline <img> display is unaffected (images shown through
+ * <img> never run scripts anyway).
+ */
+const IMAGE_HEADERS = {
+	'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+	'x-content-type-options': 'nosniff'
+};
+
 export const GET: RequestHandler = ({ params }) => {
 	const { id, filename } = params;
-	if (!isSafeFilename(filename)) {
+	if (!WORK_ID.test(id) || !isSafeFilename(filename)) {
 		throw error(404, 'image not found');
 	}
 
@@ -49,6 +68,7 @@ export const GET: RequestHandler = ({ params }) => {
 	new Uint8Array(ab).set(body);
 	return new Response(new Blob([ab], { type: contentType }), {
 		headers: {
+			...IMAGE_HEADERS,
 			'content-type': contentType,
 			'content-length': String(body.byteLength)
 		}

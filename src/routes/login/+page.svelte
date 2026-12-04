@@ -49,7 +49,15 @@
 	// same-origin paths only ('//' would be a protocol-relative escape).
 	const dest = $derived.by(() => {
 		const from = page.url.searchParams.get('from');
-		return from && from.startsWith('/') && !from.startsWith('//') ? from : '/';
+		// Same-origin paths only: parse against our own origin and compare
+		// (catches `/\evil.com` too, which browsers treat like `//evil.com`).
+		if (!from || !from.startsWith('/')) return '/';
+		try {
+			const u = new URL(from, page.url.origin);
+			return u.origin === page.url.origin ? u.pathname + u.search + u.hash : '/';
+		} catch {
+			return '/';
+		}
 	});
 
 	// ─── Canvas sparkle system (ported from the mock) ────────────────
