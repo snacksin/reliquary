@@ -1,3 +1,4 @@
+import { PLUGIN_SLUG } from './slug';
 import type { ReliquaryPlugin } from './types';
 
 /**
@@ -10,14 +11,12 @@ import type { ReliquaryPlugin } from './types';
  */
 const modules = import.meta.glob<{ default: unknown }>('/src/plugins/*/plugin.ts');
 
-const SLUG = /^[a-z0-9-]{1,40}$/;
-
 function isPlugin(p: unknown): p is ReliquaryPlugin {
 	if (!p || typeof p !== 'object') return false;
 	const o = p as Record<string, unknown>;
 	return (
 		typeof o.id === 'string' &&
-		SLUG.test(o.id) &&
+		PLUGIN_SLUG.test(o.id) &&
 		typeof o.name === 'string' &&
 		typeof o.description === 'string' &&
 		typeof o.defaultEnabled === 'boolean' &&

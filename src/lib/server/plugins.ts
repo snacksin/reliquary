@@ -11,8 +11,8 @@ import { getDb } from './db';
  *   actually flipped.
  */
 
-/** Plugin ids and storage keys: short lowercase slugs. */
-export const PLUGIN_SLUG = /^[a-z0-9-]{1,40}$/;
+import { PLUGIN_SLUG } from '$lib/plugins/slug';
+export { PLUGIN_SLUG };
 
 /** Largest JSON value a plugin may store for one key. */
 export const MAX_PLUGIN_VALUE_BYTES = 1024 * 1024;
@@ -45,30 +45,89 @@ export function workExists(workId: string): boolean {
 	return getDb().prepare('SELECT 1 FROM works WHERE id = ?').get(workId) !== undefined;
 }
 
-/** The stored JSON text, or null when nothing is stored. */
-export function getPluginValue(pluginId: string, workId: string, key: string): string | null {
+/**
+ * A stored value's version: its `updated_at`, written with millisecond
+ * precision. Opaque to clients. `''` means "nothing stored". Used for the
+ * stale-tab check in setPluginValue / deletePluginValue (2026-12-04).
+ */
+export type PluginVersion = string;
+const NOW_MS = `strftime('%Y-%m-%d %H:%M:%f', 'now')`;
+
+/** The stored JSON text and its version, or null when nothing is stored. */
+export function getPluginValue(
+	pluginId: string,
+	workId: string,
+	key: string
+): { json: string; version: PluginVersion } | null {
 	const row = getDb()
-		.prepare('SELECT value FROM plugin_data WHERE plugin_id = ? AND work_id = ? AND key = ?')
-		.pluck()
-		.get(pluginId, workId, key) as string | undefined;
-	return row ?? null;
-}
-
-/** Store one JSON value (already serialized and size-checked by the caller). */
-export function setPluginValue(pluginId: string, workId: string, key: string, json: string): void {
-	getDb()
 		.prepare(
-			`INSERT INTO plugin_data (plugin_id, work_id, key, value, updated_at)
-			 VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-			 ON CONFLICT(plugin_id, work_id, key) DO UPDATE SET
-			   value = excluded.value,
-			   updated_at = CURRENT_TIMESTAMP`
+			'SELECT value, updated_at FROM plugin_data WHERE plugin_id = ? AND work_id = ? AND key = ?'
 		)
-		.run(pluginId, workId, key, json);
+		.get(pluginId, workId, key) as { value: string; updated_at: string } | undefined;
+	return row ? { json: row.value, version: row.updated_at } : null;
 }
 
-export function deletePluginValue(pluginId: string, workId: string, key: string): void {
-	getDb()
-		.prepare('DELETE FROM plugin_data WHERE plugin_id = ? AND work_id = ? AND key = ?')
-		.run(pluginId, workId, key);
+/** Thrown when a write names a base version that is no longer current. */
+export class PluginVersionConflict extends Error {}
+
+function currentVersion(pluginId: string, workId: string, key: string): PluginVersion {
+	return (
+		(getDb()
+			.prepare('SELECT updated_at FROM plugin_data WHERE plugin_id = ? AND work_id = ? AND key = ?')
+			.pluck()
+			.get(pluginId, workId, key) as string | undefined) ?? ''
+	);
+}
+
+/**
+ * Store one JSON value (already serialized and size-checked by the caller)
+ * and return its new version. With `base` (the version the caller last
+ * read or wrote), refuses with PluginVersionConflict when the stored value
+ * has changed since — an old tab must never overwrite a newer edit made
+ * on another device. Without `base`, writes unconditionally.
+ */
+export function setPluginValue(
+	pluginId: string,
+	workId: string,
+	key: string,
+	json: string,
+	base?: PluginVersion
+): PluginVersion {
+	const db = getDb();
+	return db.transaction(() => {
+		if (base !== undefined && currentVersion(pluginId, workId, key) !== base) {
+			throw new PluginVersionConflict();
+		}
+		return db
+			.prepare(
+				`INSERT INTO plugin_data (plugin_id, work_id, key, value, updated_at)
+				 VALUES (?, ?, ?, ?, ${NOW_MS})
+				 ON CONFLICT(plugin_id, work_id, key) DO UPDATE SET
+				   value = excluded.value,
+				   updated_at = excluded.updated_at
+				 RETURNING updated_at`
+			)
+			.pluck()
+			.get(pluginId, workId, key, json) as PluginVersion;
+	})();
+}
+
+/** Remove one value. `base` works as in setPluginValue. */
+export function deletePluginValue(
+	pluginId: string,
+	workId: string,
+	key: string,
+	base?: PluginVersion
+): void {
+	const db = getDb();
+	db.transaction(() => {
+		if (base !== undefined && currentVersion(pluginId, workId, key) !== base) {
+			throw new PluginVersionConflict();
+		}
+		db.prepare('DELETE FROM plugin_data WHERE plugin_id = ? AND work_id = ? AND key = ?').run(
+			pluginId,
+			workId,
+			key
+		);
+	})();
 }

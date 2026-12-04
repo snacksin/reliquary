@@ -8,7 +8,8 @@
 		hasSkin = false,
 		title = '',
 		sourceUrl = null,
-		chapter = null
+		chapter = null,
+		plugins = true
 	}: {
 		html: string;
 		workId: string;
@@ -18,6 +19,9 @@
 		sourceUrl?: string | null;
 		/** The chapter being read; null on preface / afterword. */
 		chapter?: number | null;
+		/** Show plugin buttons. Off for archived History versions, which
+		 *  aren't reading state and carry no work info for a plugin. */
+		plugins?: boolean;
 	} = $props();
 
 	const pluginWork = $derived({ id: workId, title, sourceUrl });
@@ -79,7 +83,9 @@
 
 <!-- Plugins (2026-12-02): reader buttons for switched-on plugins sit in a
      row beside ←; each opens its plugin in a side drawer. Client-only. -->
-<PluginButtons work={pluginWork} {chapter} />
+{#if plugins}
+	<PluginButtons work={pluginWork} {chapter} />
+{/if}
 
 <article class="reader">
 	{#if skinHidden}

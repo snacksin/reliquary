@@ -1,0 +1,152 @@
+/*
+ * Cast List plugin: house styles shared by the board's pieces (buttons,
+ * dialogs, form fields), matching the rest of Reliquary: the reader's
+ * Move to Trash dialog and NotesEditor's buttons. Everything is under
+ * .cl (CastBoard's root; its dialogs sit inside it in the DOM), and only
+ * theme colors are used, so paper, sepia and dark all work.
+ */
+
+/* ---------- shared: buttons (house primary / secondary / danger) ---------- */
+.cl .cl-btn {
+	font: inherit;
+	font-size: 0.85rem;
+	line-height: 1.3;
+	padding: 5px 12px;
+	border: 1px solid var(--reader-border);
+	border-radius: 4px;
+	background: transparent;
+	color: var(--reader-fg);
+	cursor: pointer;
+}
+.cl .cl-btn:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+.cl .cl-btn.primary {
+	border-color: var(--reader-fg);
+	background: var(--reader-fg);
+	color: var(--reader-bg);
+}
+.cl .cl-btn.primary:hover:not(:disabled) {
+	border-color: var(--reader-accent);
+	background: var(--reader-accent);
+}
+.cl .cl-btn.secondary:hover:not(:disabled) {
+	background: var(--reader-card-bg);
+}
+.cl .cl-btn.danger {
+	border-color: var(--reader-heart);
+	background: var(--reader-heart);
+	color: #fff;
+}
+.cl .cl-btn.danger:hover:not(:disabled) {
+	opacity: 0.9;
+}
+.cl .cl-btn.quiet-danger {
+	color: var(--reader-muted);
+}
+.cl .cl-btn.quiet-danger:hover {
+	border-color: var(--reader-heart);
+	color: var(--reader-heart);
+}
+.cl .cl-icon-btn {
+	flex: none;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	display: grid;
+	place-items: center;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	background: none;
+	color: var(--reader-muted);
+	cursor: pointer;
+}
+.cl .cl-icon-btn:hover {
+	border-color: var(--reader-border);
+	color: var(--reader-fg);
+}
+.cl .cl-icon-btn.small {
+	width: 26px;
+	height: 26px;
+}
+.cl .cl-icon-btn.raised {
+	border-color: var(--reader-border);
+	background: var(--reader-bg);
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.cl .cl-btn:focus-visible,
+.cl .cl-icon-btn:focus-visible {
+	outline: 2px solid var(--reader-accent);
+	outline-offset: 1px;
+}
+
+/* ---------- shared: dialogs (house native-<dialog> chrome) ---------- */
+.cl dialog.cl-dialog {
+	box-sizing: border-box;
+	width: min(380px, 90vw);
+	max-height: 90vh;
+	padding: 1.25rem 1.5rem;
+	border: 1px solid var(--reader-border);
+	border-radius: 6px;
+	background: var(--reader-bg);
+	color: var(--reader-fg);
+	font-family: system-ui, sans-serif;
+	font-size: 0.9rem;
+}
+.cl dialog.cl-dialog::backdrop {
+	background: rgba(0, 0, 0, 0.4);
+}
+.cl dialog.cl-dialog h2 {
+	margin: 0 0 0.75rem;
+	font-size: 1.05rem;
+	font-weight: 600;
+}
+.cl .cl-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 0.5rem;
+}
+
+/* ---------- shared: form fields ---------- */
+.cl .cl-field {
+	display: block;
+	min-width: 0;
+	margin: 0 0 0.75rem;
+	padding: 0;
+	border: 0;
+	font-size: 0.8rem;
+	font-weight: 600;
+	color: var(--reader-muted);
+}
+.cl .cl-field legend {
+	padding: 0;
+}
+.cl .cl-field input:not([type='radio']),
+.cl .cl-field textarea {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	margin-top: 0.25rem;
+	padding: 6px 8px;
+	border: 1px solid var(--reader-border);
+	border-radius: 4px;
+	background: var(--reader-bg);
+	color: var(--reader-fg);
+	font: inherit;
+	font-size: 0.9rem;
+	font-weight: 400;
+}
+.cl .cl-field textarea {
+	resize: vertical;
+}
+.cl .cl-field input:not([type='radio']):focus,
+.cl .cl-field textarea:focus {
+	outline: none;
+	border-color: var(--reader-accent);
+}
+.cl .cl-field ::placeholder {
+	color: var(--reader-muted);
+	opacity: 0.7;
+}
