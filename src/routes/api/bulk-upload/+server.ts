@@ -61,8 +61,22 @@ export const POST: RequestHandler = async ({ request }) => {
 	const stream = new ReadableStream<Uint8Array>({
 		async start(controller) {
 			const enc = new TextEncoder();
+			// If the browser goes away mid-batch (phone sleeps, tab closed),
+			// enqueue throws. That used to kill this loop silently, leaving
+			// the rest of the batch un-ingested with nothing in the log. Now
+			// the batch finishes on its own and the log says so (data +
+			// speed pass, 2026-12-04).
+			let clientGone = false;
 			const send = (msg: unknown) => {
-				controller.enqueue(enc.encode(JSON.stringify(msg) + '\n'));
+				if (clientGone) return;
+				try {
+					controller.enqueue(enc.encode(JSON.stringify(msg) + '\n'));
+				} catch {
+					clientGone = true;
+					console.warn(
+						`[bulk-upload] browser disconnected; finishing the ${files.length}-file batch anyway`
+					);
+				}
 			};
 
 			for (let i = 0; i < files.length; i++) {
@@ -121,7 +135,16 @@ export const POST: RequestHandler = async ({ request }) => {
 			}
 
 			send({ type: 'done', uploaded, skipped, failed });
-			controller.close();
+			if (clientGone) {
+				console.log(
+					`[bulk-upload] finished after disconnect: ${uploaded.length} uploaded, ${skipped.length} skipped, ${failed.length} failed`
+				);
+			}
+			try {
+				controller.close();
+			} catch {
+				/* already closed by the disconnect */
+			}
 		}
 	});
 

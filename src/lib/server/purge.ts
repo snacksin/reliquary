@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Database } from 'better-sqlite3';
 
@@ -43,6 +43,31 @@ export const PURGE_AFTER_DAYS = 30;
  * didn't exist).
  */
 export function purgeWork(db: Database, id: string): boolean {
+	// All the DB work is one transaction (data + speed pass, 2026-12-04),
+	// so a crash can't leave the work deleted with its search row or an
+	// empty series behind. The two cleanups stay individually guarded
+	// INSIDE it: their failure is logged and never undoes the purge.
+	const deleted = db.transaction(() => purgeWorkRows(db, id))();
+
+	// Files only when a row really went, and only for a UUID-shaped id, so
+	// a bad id can never make this remove anything outside one work dir.
+	if (deleted && WORK_ID.test(id)) {
+		try {
+			rmSync(join('data', 'works', id), { recursive: true, force: true });
+		} catch (e) {
+			console.error(
+				`[purge] removed DB rows for ${id} but failed to remove its files:`,
+				e instanceof Error ? e.message : e
+			);
+		}
+	}
+
+	return deleted;
+}
+
+const WORK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function purgeWorkRows(db: Database, id: string): boolean {
 	// Capture before the DELETE — the FK cascade wipes these links.
 	const seriesIds = (
 		db.prepare('SELECT series_id FROM series_works WHERE work_id = ?').all(id) as {
@@ -86,16 +111,42 @@ export function purgeWork(db: Database, id: string): boolean {
 		}
 	}
 
-	try {
-		rmSync(join('data', 'works', id), { recursive: true, force: true });
-	} catch (e) {
-		console.error(
-			`[purge] removed DB rows for ${id} but failed to remove its files:`,
-			e instanceof Error ? e.message : e
-		);
-	}
-
 	return deleted;
+}
+
+/**
+ * Boot sweep of upload leftovers in data/works/ (data + speed pass,
+ * 2026-12-04). An update builds the new copy in `.staging-<id>` and moves
+ * the old dir aside as `<id>.bak-<id>` while it swaps; both are removed
+ * as soon as the update finishes. They only survive a crash or restart
+ * mid-update, and nothing else ever cleaned them up (nightly backups
+ * archived them too).
+ *  - `.staging-*` older than a day: half-built, never anyone's only copy.
+ *  - `*.bak-*` older than 7 days: the old copy of a work that was updated.
+ *    Kept a week in case a failed restore needs it by hand.
+ * Files only; logs what it removes. Guarded by the caller.
+ */
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LEFTOVER_BAK = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.bak-/;
+
+export function sweepWorkLeftovers(worksDir = join('data', 'works'), now = Date.now()): void {
+	if (!existsSync(worksDir)) return;
+	for (const name of readdirSync(worksDir)) {
+		const maxAge = name.startsWith('.staging-')
+			? DAY_MS
+			: LEFTOVER_BAK.test(name)
+				? 7 * DAY_MS
+				: null;
+		if (maxAge === null) continue;
+		const p = join(worksDir, name);
+		try {
+			if (now - statSync(p).mtimeMs < maxAge) continue;
+			rmSync(p, { recursive: true, force: true });
+			console.log(`[leftovers] removed ${name}`);
+		} catch (e) {
+			console.error(`[leftovers] could not remove ${name}:`, e instanceof Error ? e.message : e);
+		}
+	}
 }
 
 /**

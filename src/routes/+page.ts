@@ -1,5 +1,5 @@
 import type { PageLoad } from './$types';
-import { listWorks, listAllWorks, getTags, getPersonalTags, type FilterCategory } from '$lib/api';
+import { listWorks, getShelves, getTags, getPersonalTags, type FilterCategory } from '$lib/api';
 
 /**
  * Parse the `tags` query param (comma-separated tag IDs). Same shape as
@@ -92,17 +92,17 @@ export const load: PageLoad = async ({ fetch, url }) => {
 	//   - getPersonalTags(): drives its "My Tags" section (own feed — the
 	//     personal vocabulary never rides /api/tags, which is what keeps it
 	//     out of AO3 groups/counts and the /tags management page)
-	//   - listAllWorks(): unfiltered, drives Continue Reading + Favorites
+	//   - getShelves(): unfiltered, drives Continue Reading + Favorites
 	//     (those lists must surface in-progress / favorited works
-	//     regardless of the current tag filter or search query, and
-	//     the *full* set must be available client-side to derive the
-	//     subsets).
+	//     regardless of the current tag filter or search query) and the
+	//     library total. Only works with progress or a heart — not the
+	//     whole library (2026-12-04).
 	//   - listWorks({ tags, matchAll, q, page, perPage }): server-
 	//     filtered + searched + paginated, drives the middle column.
-	const [tagGroups, personalTags, allWorks, filteredPage] = await Promise.all([
+	const [tagGroups, personalTags, shelves, filteredPage] = await Promise.all([
 		getTags(fetch),
 		getPersonalTags(fetch),
-		listAllWorks(fetch),
+		getShelves(fetch),
 		listWorks(fetch, {
 			tags: selectedTagIds,
 			matchAll: matchAllCategories,
@@ -117,7 +117,8 @@ export const load: PageLoad = async ({ fetch, url }) => {
 	]);
 
 	return {
-		works: allWorks,
+		shelfWorks: shelves.works,
+		libraryTotal: shelves.total,
 		filteredPage,
 		tagGroups,
 		personalTags,

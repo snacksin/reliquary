@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import {
+	copyFileSync,
 	cpSync,
 	existsSync,
+	linkSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
 	renameSync,
 	rmSync,
+	statSync,
 	writeFileSync
 } from 'node:fs';
 import { join } from 'node:path';
@@ -132,16 +136,29 @@ function remapImageSrcs(chapters: ParsedChapter[], fromId: string, toId: string)
 }
 
 /**
- * Replace `finalDir`'s contents with `stagingDir`, non-destructively.
- * The old directory is renamed aside first and only removed once the
- * staging dir is safely in place; on failure the old dir is restored.
- * Preservation matters here — a half-written update must never lose the
- * existing fic.
+ * Update-in-place file swap, in two halves around the DB transaction
+ * (data + speed pass, 2026-12-04). The order matters:
+ *
+ *   1. moveStagingIntoPlace — the old dir is renamed aside and staging
+ *      takes its name. Fails → old dir restored, nothing changed.
+ *   2. the DB transaction (caller).
+ *      Fails → undoStagingSwap puts the old dir back.
+ *      Succeeds → dropSwapBackup removes the old dir.
+ *
+ * It used to be DB first, files second. A crash (or a failed rename)
+ * between the two left rows pointing at chapter and archive files that
+ * didn't exist — and re-uploading the same EPUB couldn't repair it,
+ * because the stored content_hash already matched ("duplicate"). Now the
+ * worst case is new files under the OLD rows: the reader still finds a
+ * file for every row, and a re-upload repairs it because the stored hash
+ * still differs. A leftover `.bak-*` dir is swept at boot.
+ *
+ * Returns the aside path (null when the work had no dir yet).
  */
-function swapWorkDir(finalDir: string, stagingDir: string) {
+function moveStagingIntoPlace(finalDir: string, stagingDir: string): string | null {
 	if (!existsSync(finalDir)) {
 		renameSync(stagingDir, finalDir);
-		return;
+		return null;
 	}
 	const backup = `${finalDir}.bak-${randomUUID()}`;
 	renameSync(finalDir, backup);
@@ -156,7 +173,54 @@ function swapWorkDir(finalDir: string, stagingDir: string) {
 		}
 		throw e;
 	}
-	rmSync(backup, { recursive: true, force: true });
+	return backup;
+}
+
+/** The DB write failed: put the old dir back and discard the new one. */
+function undoStagingSwap(finalDir: string, backup: string | null): void {
+	try {
+		rmSync(finalDir, { recursive: true, force: true });
+		if (backup) renameSync(backup, finalDir);
+	} catch (e) {
+		console.error(
+			`[ingest] could not restore ${finalDir} after a failed update (old copy left at ${backup}):`,
+			e instanceof Error ? e.message : e
+		);
+	}
+}
+
+/** The DB write succeeded: the old dir is no longer needed. */
+function dropSwapBackup(backup: string | null): void {
+	if (!backup) return;
+	try {
+		rmSync(backup, { recursive: true, force: true });
+	} catch {
+		/* best-effort; the boot sweep removes it later */
+	}
+}
+
+/**
+ * Carry a work's _history archives into staging. Archives are never
+ * modified once written, so each file is HARD-LINKED rather than copied:
+ * the old dir is deleted after the swap, leaving one name per file. This
+ * used to be a full copy on every update, growing with each update of a
+ * long fic. Falls back to a copy where linking isn't possible.
+ */
+function carryHistory(fromDir: string, toDir: string): void {
+	mkdirSync(toDir, { recursive: true });
+	for (const name of readdirSync(fromDir)) {
+		const src = join(fromDir, name);
+		const dst = join(toDir, name);
+		if (statSync(src).isDirectory()) {
+			carryHistory(src, dst);
+			continue;
+		}
+		try {
+			linkSync(src, dst);
+		} catch {
+			copyFileSync(src, dst);
+		}
+	}
 }
 
 /**
@@ -318,10 +382,16 @@ export async function ingestEpub(buffer: Buffer, sourceLabel: string): Promise<I
 	// Author links: a new AO3 fic can be the account an existing FicHub
 	// name auto-matches (and a new FicHub fic may need its derived rows).
 	// A convenience only — never fails an upload that already succeeded.
-	try {
-		refreshAuthorLinks(getDb());
-	} catch (e) {
-		console.error('[author-links] refresh after ingest failed', e);
+	// Skipped when the upload changed nothing (duplicate / stale): the
+	// refresh scans every linkable work, and a big re-upload batch used to
+	// pay that once per unchanged file. It still runs after EVERY real
+	// change, because a later file in the same batch may need the link.
+	if (result.status === 'created' || result.status === 'updated') {
+		try {
+			refreshAuthorLinks(getDb());
+		} catch (e) {
+			console.error('[author-links] refresh after ingest failed', e);
+		}
 	}
 	return result;
 }
@@ -553,7 +623,7 @@ async function ingestEpubOnce(buffer: Buffer, sourceLabel: string): Promise<Inge
 			const existingHistoryDir = join(finalDir, '_history');
 			const stagingHistoryDir = join(stagingDir, '_history');
 			if (existsSync(existingHistoryDir)) {
-				cpSync(existingHistoryDir, stagingHistoryDir, { recursive: true });
+				carryHistory(existingHistoryDir, stagingHistoryDir);
 			}
 
 			// WS Part 2/3: a pasted ('manual') skin's file must ride the dir
@@ -638,6 +708,24 @@ async function ingestEpubOnce(buffer: Buffer, sourceLabel: string): Promise<Inge
 		}
 
 		const archiveByChapterId = new Map(archives.map((a) => [a.chapterId, a]));
+
+		// Files first, then the DB (see moveStagingIntoPlace for why).
+		// content_path + previous_path below already point at finalDir.
+		let swapBackup: string | null;
+		try {
+			swapBackup = moveStagingIntoPlace(finalDir, stagingDir);
+		} catch (e) {
+			console.error(
+				`[ingest] dir swap failed for ${sourceLabel} (nothing changed):`,
+				e instanceof Error ? e.message : e
+			);
+			try {
+				rmSync(stagingDir, { recursive: true, force: true });
+			} catch {
+				/* best-effort */
+			}
+			throw new IngestError('Failed to write work files', 'write', { cause: e });
+		}
 
 		// `chapters_updated_at` is bumped only when this update GREW the
 		// chapter_count — that's the signal the Continue Reading carousel uses
@@ -806,28 +894,15 @@ async function ingestEpubOnce(buffer: Buffer, sourceLabel: string): Promise<Inge
 			})();
 		} catch (e) {
 			console.error(
-				`[ingest] DB update failed for ${sourceLabel}:`,
+				`[ingest] DB update failed for ${sourceLabel} (files rolled back):`,
 				e instanceof Error ? e.message : e
 			);
-			try {
-				rmSync(stagingDir, { recursive: true, force: true });
-			} catch {
-				/* best-effort */
-			}
+			undoStagingSwap(finalDir, swapBackup);
 			throw new IngestError('Failed to record work', 'db', { cause: e });
 		}
 
-		// DB committed; move the new content (including _history) into place.
-		// content_path + previous_path already point at finalDir.
-		try {
-			swapWorkDir(finalDir, stagingDir);
-		} catch (e) {
-			console.error(
-				`[ingest] dir swap failed for ${sourceLabel} (DB updated, on-disk content may be stale):`,
-				e instanceof Error ? e.message : e
-			);
-			throw new IngestError('Failed to write work files', 'write', { cause: e });
-		}
+		// DB committed; the old dir is no longer needed.
+		dropSwapBackup(swapBackup);
 
 		return { status: 'updated', work_id: finalId, title: displayTitle };
 	}
@@ -858,7 +933,7 @@ async function ingestEpubOnce(buffer: Buffer, sourceLabel: string): Promise<Inge
 	const coverPath = parsed.coverFilename ? join(workDir, 'images', parsed.coverFilename) : null;
 	// WS Part 2: the sanitized skin file (written just below, with the same
 	// error handling as the chapter files).
-	const skinPath = skinCss ? join(workDir, 'skin.css') : null;
+	let skinPath = skinCss ? join(workDir, 'skin.css') : null;
 	if (skinCss) {
 		try {
 			writeFileSync(join(workDir, 'skin.css'), skinCss, 'utf8');
@@ -867,6 +942,8 @@ async function ingestEpubOnce(buffer: Buffer, sourceLabel: string): Promise<Inge
 				`[ingest] skin write failed for ${sourceLabel}:`,
 				e instanceof Error ? e.message : e
 			);
+			// No file → no path: the row must not point at nothing.
+			skinPath = null;
 		}
 	}
 	const insertWork = db.prepare(

@@ -39,13 +39,13 @@
 	// future read clears it). Sorted by the later of reading-recency and
 	// new-chapter time so a resurfaced work bumps up.
 	const continueReading = $derived(
-		data.works
+		data.shelfWorks
 			.filter(inContinueReading)
 			.toSorted((a, b) => crSortKey(b).localeCompare(crSortKey(a)))
 	);
 	// Favorites list: most-recently-favorited first.
 	const favorites = $derived(
-		data.works
+		data.shelfWorks
 			.filter((w) => w.is_favorite && w.favorited_at)
 			.toSorted((a, b) => (b.favorited_at ?? '').localeCompare(a.favorited_at ?? ''))
 	);
@@ -320,10 +320,10 @@
 		<header class="middle-header">
 			<h2 class="middle-heading">
 				Library
-				{#if data.works.length > 0}
+				{#if data.libraryTotal > 0}
 					<span class="middle-count">
 						{#if hasActiveFilters}
-							{data.filteredPage.total} of {data.works.length} work{data.works.length === 1
+							{data.filteredPage.total} of {data.libraryTotal} work{data.libraryTotal === 1
 								? ''
 								: 's'}
 						{:else}
@@ -332,7 +332,7 @@
 					</span>
 				{/if}
 			</h2>
-			{#if data.works.length > 0}
+			{#if data.libraryTotal > 0}
 				<!-- Cover Art Part B: List/Grid presentation toggle. Sits with the
 				     other view controls; accent-filled active segment (the rating-
 				     button language). View is a pref, not a filter — no page reset. -->
@@ -382,7 +382,7 @@
 				</label>
 			{/if}
 		</header>
-		{#if data.works.length === 0}
+		{#if data.libraryTotal === 0}
 			<p class="empty">No works yet — upload an EPUB to get started.</p>
 		{:else if data.filteredPage.total === 0}
 			<p class="empty">

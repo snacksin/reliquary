@@ -192,6 +192,14 @@ export async function createBackup({
 		// 2. Archive snapshot + manifest + every fic's files, then read it
 		// back before it's allowed to look like a finished backup.
 		await run('tar', [
+			// Upload leftovers (a half-built `.staging-*` or a swap's old
+			// `<id>.bak-*` copy) are never part of the library: skip them.
+			// Slash-free patterns match the entry's own name in both bsdtar
+			// (macOS) and GNU tar (Pi). (2026-12-04)
+			'--exclude',
+			'.staging-*',
+			'--exclude',
+			'????????-????-????-????-????????????.bak-*',
 			'-czf',
 			partialPath,
 			'-C',
