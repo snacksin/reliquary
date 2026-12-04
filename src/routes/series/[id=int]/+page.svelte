@@ -2,7 +2,7 @@
 	import { afterNavigate } from '$app/navigation';
 	import { favoriteSeries, unfavoriteSeries } from '$lib/api';
 	import WorkRow from '$lib/WorkRow.svelte';
-	import { Heart } from 'lucide-svelte';
+	import { Heart } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();

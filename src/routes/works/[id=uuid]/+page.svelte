@@ -26,7 +26,7 @@
 	import WorkManualTags from '$lib/WorkManualTags.svelte';
 	import RatingStars from '$lib/RatingStars.svelte';
 	import ConfirmDialog from '$lib/ConfirmDialog.svelte';
-	import { Heart } from 'lucide-svelte';
+	import { Heart } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -877,7 +877,7 @@
 		margin: 0 0 0.25rem;
 		flex: 1 1 auto;
 	}
-	/* Heart-button rendering. The shape comes from lucide-svelte's
+	/* Heart-button rendering. The shape comes from @lucide/svelte's
 	   <Heart /> SVG — outline by default, fill="currentColor" when
 	   favorited. So `color` drives both the stroke and the fill, and
 	   only the SVG's `fill` attribute distinguishes states (same path,

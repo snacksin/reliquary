@@ -152,7 +152,7 @@
 		else params.delete('match_all');
 		params.delete('page');
 		const qs = params.toString();
-		goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
+		void goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
 	}
 
 	/**
@@ -191,7 +191,7 @@
 		mutate(params);
 		params.delete('page');
 		const qs = params.toString();
-		goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
+		void goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
 	}
 
 	// Toggle one rating value in/out of the multi-select set (OR-within), then

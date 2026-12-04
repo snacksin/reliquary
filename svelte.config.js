@@ -8,6 +8,13 @@ const config = {
 	},
 	kit: {
 		adapter: adapter(),
+		// The maintenance scripts (backup, restore, guards) are plain .mjs
+		// with JSDoc types; include them so `pnpm check` type-checks them too.
+		typescript: {
+			config: (config) => {
+				config.include.push('../scripts/**/*.mjs');
+			}
+		},
 		// Safety pass (2026-12-04): a Content-Security-Policy on every page.
 		// Fic HTML is sanitized before it's served; this is the second wall
 		// if anything ever slips through: no script runs unless Kit stamped

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Heart, Star } from 'lucide-svelte';
+	import { Heart, Star } from '@lucide/svelte';
 	import { summaryText, notePreview } from '$lib/rowText';
 	import { authorDisplay, coverUrl, type Work } from '$lib/api';
 
@@ -230,7 +230,7 @@
 		opacity: 0.55;
 		user-select: none;
 	}
-	/* lucide-svelte forwards `class` onto the SVG root, so this styles the
+	/* @lucide/svelte forwards `class` onto the SVG root, so this styles the
 	   favorited indicator directly. */
 	:global(.fav-indicator) {
 		color: var(--reader-heart);

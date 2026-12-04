@@ -37,6 +37,20 @@ export default defineConfig(
 		}
 	},
 	{
+		// Safety/tooling pass (2026-12-04): type-aware checks for promises.
+		// An un-awaited async call in server code (ingest, backups, purge)
+		// fails silently; these make that a lint error. A fire-and-forget
+		// that's meant to be one says so with `void`.
+		files: ['src/**/*.ts', 'src/**/*.svelte', 'scripts/**/*.mjs'],
+		languageOptions: {
+			parserOptions: { projectService: true, extraFileExtensions: ['.svelte'] }
+		},
+		rules: {
+			'@typescript-eslint/no-floating-promises': 'error',
+			'@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: false }]
+		}
+	},
+	{
 		// Code Health Step 1.6 — Allie's rule-by-rule decisions (2026-08-03).
 		// From this commit forward `pnpm lint` exits clean, so ANY lint output
 		// is a real problem. Don't add suppressions casually; each disable

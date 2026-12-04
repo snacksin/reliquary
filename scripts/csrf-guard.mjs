@@ -36,22 +36,26 @@ const base = process.argv[2] ?? 'http://localhost:3000';
 const { host } = new URL(base);
 
 let fails = 0;
+/** @param {string} name @param {boolean} ok @param {string} [detail] */
 function report(name, ok, detail) {
 	console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`);
 	if (!ok) fails += 1;
 }
 
 /** POST multipart garbage to /api/upload with the given Origin header
- *  (undefined = omit). Returns { status, body }. */
+ *  (undefined = omit). Returns { status, body }.
+ *  @param {string | undefined} origin */
 async function formProbe(origin) {
 	const fd = new FormData();
 	fd.set('file', new File(['not an epub'], 'csrf-guard-probe.epub'));
+	/** @type {Record<string, string>} */
 	const headers = origin === undefined ? {} : { origin };
 	const res = await fetch(`${base}/api/upload`, { method: 'POST', body: fd, headers });
 	const body = await res.text();
 	return { status: res.status, body };
 }
 
+/** @param {{ status: number, body: string }} r */
 function isOurCsrf403({ status, body }) {
 	if (status !== 403) return false;
 	try {
@@ -101,7 +105,9 @@ report('JSON request exempt (kit parity)', jsonRes.status === 204, `got ${jsonRe
 // treated like a form (a cross-site `no-cors` fetch can send one without
 // a preflight). Logout is the target again: refused here means 403
 // before it runs; with our own origin it reaches logout's 204.
+/** @param {string | undefined} origin @param {Record<string, string>} [extra] */
 async function bareProbe(origin, extra = {}) {
+	/** @type {Record<string, string>} */
 	const headers = { ...extra };
 	if (origin !== undefined) headers.origin = origin;
 	const res = await fetch(`${base}/api/auth/logout`, { method: 'POST', headers });
@@ -122,6 +128,7 @@ report(
 
 // Sec-Fetch-Site: browsers say where a request came from. Anything but
 // same-origin / none is refused, JSON included.
+/** @param {string} site */
 async function siteProbe(site) {
 	const res = await fetch(`${base}/api/auth/logout`, {
 		method: 'POST',

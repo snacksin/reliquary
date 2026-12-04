@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Attachment } from 'svelte/attachments';
-	import { Maximize2, ZoomIn, ZoomOut } from 'lucide-svelte';
+	import { Maximize2, ZoomIn, ZoomOut } from '@lucide/svelte';
 	import { COLORS, newId, type Board, type Link, type View } from './board';
 	import { center, dist, edgePoint, lineShapes, type Pt, type Rect, type Shape } from './geometry';
 	import type { ConnectPreview } from './gestures';

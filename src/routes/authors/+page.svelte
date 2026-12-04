@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { page as pageState } from '$app/state';
 	import { favoriteAuthor, unfavoriteAuthor, type Author } from '$lib/api';
-	import { Heart } from 'lucide-svelte';
+	import { Heart } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -22,7 +22,7 @@
 		if (nextIds.length > 0) params.set('author_tags', nextIds.join(','));
 		else params.delete('author_tags');
 		const qs = params.toString();
-		goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
+		void goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
 	}
 
 	function toggleFilter(id: number) {

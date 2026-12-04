@@ -60,7 +60,7 @@
 		// starts at the top (logged QoL) — unlike filter/search which stay put.
 		if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
 		ev.preventDefault();
-		goto(hrefFor(target), { keepFocus: true, noScroll: true }).then(() =>
+		void goto(hrefFor(target), { keepFocus: true, noScroll: true }).then(() =>
 			window.scrollTo({ top: 0 })
 		);
 	}

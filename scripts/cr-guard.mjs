@@ -45,9 +45,14 @@ db.pragma('busy_timeout = 5000');
 // plus the chapters_updated_at bump source, ordered by the carousel's own
 // sort key (ISO strings compare lexicographically; id tiebreak for
 // determinism).
-const rows = db
-	.prepare(
-		`SELECT rp.work_id,
+/** @typedef {{ work_id: string, last_chapter: number, last_scroll_y: number,
+ *   max_read_chapter: number, dismissed_at: string, updated_at: string,
+ *   chapters_updated_at: string, last_scroll_permille: number,
+ *   chapter_count: number }} CrRow */
+const rows = /** @type {CrRow[]} */ (
+	db
+		.prepare(
+			`SELECT rp.work_id,
 		        rp.last_chapter,
 		        rp.last_scroll_y,
 		        COALESCE(rp.max_read_chapter, -1) AS max_read_chapter,
@@ -61,8 +66,9 @@ const rows = db
 		  WHERE w.trashed_at IS NULL
 		  ORDER BY MAX(rp.updated_at, COALESCE(w.chapters_updated_at, '')) DESC,
 		           rp.work_id ASC`
-	)
-	.all();
+		)
+		.all()
+);
 
 const lines = rows.map((r) =>
 	[

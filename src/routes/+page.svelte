@@ -157,7 +157,7 @@
 		else params.set('per_page', String(next));
 		params.delete('page');
 		const qs = params.toString();
-		goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
+		void goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
 	}
 
 	// Sort picker — URL-only (bookmarkable, persists across pagination). A new
@@ -169,7 +169,7 @@
 		else params.set('sort', next);
 		params.delete('page');
 		const qs = params.toString();
-		goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
+		void goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
 	}
 
 	/**
@@ -189,7 +189,7 @@
 		if (next === 'list') params.delete('view');
 		else params.set('view', next);
 		const qs = params.toString();
-		goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
+		void goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true });
 	}
 
 	// One-shot URL alignment from localStorage (view, then per-page), once
@@ -216,7 +216,7 @@
 			}
 		}
 		if (changed) {
-			goto(`?${params.toString()}`, { replaceState: true, keepFocus: true, noScroll: true });
+			void goto(`?${params.toString()}`, { replaceState: true, keepFocus: true, noScroll: true });
 		}
 	});
 </script>

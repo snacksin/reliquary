@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { Ellipsis, Plus, X } from 'lucide-svelte';
+	import { Ellipsis, Plus, X } from '@lucide/svelte';
 	import { TYPES, TYPE_ORDER, type Board } from './board';
 	import type { Notice, SaveStatus } from './boardState.svelte';
 	import LineSample from './LineSample.svelte';

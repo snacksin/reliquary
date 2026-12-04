@@ -1,4 +1,4 @@
-import { UsersRound } from 'lucide-svelte';
+import { UsersRound } from '@lucide/svelte';
 import type { ReliquaryPlugin } from '$lib/plugins/types';
 import CastBoard from './CastBoard.svelte';
 
