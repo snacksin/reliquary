@@ -418,7 +418,9 @@ async function ingestEpubOnce(buffer: Buffer, sourceLabel: string): Promise<Inge
 	// "Posted originally…" anchor, else FicHub's "Original source:" link
 	// normalized per site. Feeds M2.3's findMatch unchanged, so a FicHub
 	// re-upload now dedups instead of duplicating.
-	const sourceUrl = extractSourceUrl(prefaceChapter?.html ?? '');
+	// Wattpad (2026-12-07): WebToEpub's Wattpad files have no preface; their
+	// story link comes from the OPF instead.
+	const sourceUrl = extractSourceUrl(prefaceChapter?.html ?? '') ?? parsed.opfSource?.url ?? null;
 	// content_hash is computed from the RAW extracted title/author (the
 	// historical value), NOT the decoded display strings below — so the dedup
 	// key stays byte-identical to every previously-stored hash and a re-upload
@@ -448,7 +450,9 @@ async function ingestEpubOnce(buffer: Buffer, sourceLabel: string): Promise<Inge
 	const seriesEntries = extractSeriesEntries(prefaceChapter?.html ?? '');
 	// MS Step 1: where this EPUB came from (ao3 / fichub-* / unknown), from the
 	// same preface. Recorded on the works row; identical logic to the backfill.
-	const source = detectSource(prefaceChapter?.html ?? '');
+	const prefaceSource = detectSource(prefaceChapter?.html ?? '');
+	const source =
+		prefaceSource === 'unknown' && parsed.opfSource ? parsed.opfSource.source : prefaceSource;
 	// Author Identity Part A: byline authors from the rel="author" LINKS
 	// (account + pseud straight from the /users/… URL — never the display
 	// string). The byline anchor lives in the SUMMARY wrapper in AO3 EPUBs,

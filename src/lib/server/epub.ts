@@ -70,6 +70,13 @@ export type ParsedEpub = {
 	 * computeContentHash input.
 	 */
 	skinCss: string | null;
+	/**
+	 * Wattpad (2026-12-07): the story link from the OPF `<dc:identifier>`,
+	 * for WebToEpub files that have no Information page (its Wattpad
+	 * layout). Null for every other file. Ingest uses it when the preface
+	 * gives no source.
+	 */
+	opfSource: { source: WorkSource; url: string } | null;
 };
 
 /**
@@ -408,6 +415,7 @@ export type WorkSource =
 	| 'fichub-ffn'
 	| 'fichub-other'
 	| 'webnovel'
+	| 'wattpad'
 	| 'unknown';
 
 /**
@@ -456,6 +464,52 @@ export function extractWebToEpubSynopsis(html: string): string | null {
 }
 
 /**
+ * Wattpad (2026-12-07). WebToEpub 1.0.15 builds a Wattpad file with no
+ * Information page: a cover page, then one item per part. The story link is
+ * only in the OPF `<dc:identifier>`. Recognized by WebToEpub's
+ * `<dc:contributor opf:role="bkp">` credit plus a wattpad.com/story/<id>
+ * identifier, normalized to `https://www.wattpad.com/story/<id>` so a later
+ * download with more parts updates the same fic.
+ */
+export function extractOpfSource(opfXml: string): { source: WorkSource; url: string } | null {
+	if (!/<dc:contributor\b[^>]*>[^<]*WebToEpub/i.test(opfXml ?? '')) return null;
+	const m = opfXml.match(/<dc:identifier\b[^>]*>\s*([^<\s]+)\s*<\/dc:identifier>/i);
+	if (!m) return null;
+	const url = normalizeSourceUrl(decodeEntities(m[1]));
+	if (!url || !url.startsWith('https://www.wattpad.com/story/')) return null;
+	return { source: 'wattpad', url };
+}
+
+/**
+ * WebToEpub titles a Wattpad file with the page title,
+ * "<story> - <author> - Wattpad". Keep the story title, and fold Unicode
+ * "math" letters (𝚆𝙷𝙸𝙲𝙷 → WHICH; Wattpad writers style titles with them)
+ * to plain ones so the title can be searched and sorted. Other characters
+ * are left alone.
+ */
+export function cleanWattpadTitle(title: string, author: string): string {
+	let t = title.replace(/\s+-\s+Wattpad\s*$/i, '');
+	const bySuffix = ` - ${author}`;
+	if (author && t.endsWith(bySuffix)) t = t.slice(0, -bySuffix.length);
+	t = t.replace(/[\u{1D400}-\u{1D7FF}]/gu, (c) => c.normalize('NFKC'));
+	return t.trim() || title;
+}
+
+/** The OPF's raw XML through epub2's own zip reader ('' when unreadable). */
+function readOpfXml(book: unknown): Promise<string> {
+	const b = book as {
+		zip?: { readFile: (name: string, cb: (err: unknown, data?: Buffer) => void) => void };
+		rootFile?: string | null;
+	};
+	const zip = b.zip;
+	const rootFile = b.rootFile;
+	if (!zip || !rootFile) return Promise.resolve('');
+	return new Promise((resolve) => {
+		zip.readFile(rootFile, (err, data) => resolve(err || !data ? '' : data.toString('utf8')));
+	});
+}
+
+/**
  * Detect a work's source from its preface HTML (MS Step 1). Pure parsing, no
  * DB — so it's identical for ingest (the freshly-parsed preface) and the
  * startup backfill (the stored preface.html), the same file the AO3-URL
@@ -486,7 +540,9 @@ export function detectSource(prefaceHtml: string): WorkSource {
 		return 'fichub-other';
 	}
 	if (extractCanonicalAo3Url(prefaceHtml) !== null) return 'ao3';
-	if (/webnovel\.com\/book\//i.test(webToEpubTocUrl(prefaceHtml) ?? '')) return 'webnovel';
+	const toc = webToEpubTocUrl(prefaceHtml) ?? '';
+	if (/webnovel\.com\/book\//i.test(toc)) return 'webnovel';
+	if (/wattpad\.com\/story\/\d/i.test(toc)) return 'wattpad';
 	return 'unknown';
 }
 
@@ -507,6 +563,10 @@ function normalizeSourceUrl(href: string): string | null {
 	// title, which the translator can rename; the numeric id never changes).
 	m = href.match(/webnovel\.com\/book\/(?:[^/?#\s<"]*_)?(\d{6,})/i);
 	if (m) return `https://www.webnovel.com/book/${m[1]}`;
+	// /story/<id>-<title slug> → /story/<id> (Wattpad, 2026-12-07; the slug
+	// is the title, often in fancy Unicode letters, and can change).
+	m = href.match(/wattpad\.com\/story\/(\d+)/i);
+	if (m) return `https://www.wattpad.com/story/${m[1]}`;
 	return null;
 }
 
@@ -525,7 +585,7 @@ export function extractSourceUrl(prefaceHtml: string): string | null {
 	if (ao3) return ao3;
 	const m = prefaceHtml.match(/Original source:[\s\S]{0,80}?<a\b[^>]*\bhref="([^"]+)"/i);
 	if (m) return normalizeSourceUrl(m[1]);
-	// WebToEpub's Information page (Webnovel books are the recognized site).
+	// WebToEpub's Information page (Webnovel and Wattpad are the recognized sites).
 	const toc = webToEpubTocUrl(prefaceHtml);
 	return toc ? normalizeSourceUrl(toc) : null;
 }
@@ -931,8 +991,10 @@ export async function parseEpub(buffer: Buffer, workId: string): Promise<ParsedE
 			/* swallowed — see comment above */
 		});
 
-		const title = book.metadata.title?.trim() || 'Untitled';
 		const author = book.metadata.creator?.trim() || 'Unknown';
+		const opfSource = extractOpfSource(await readOpfXml(book));
+		const rawTitle = book.metadata.title?.trim() || 'Untitled';
+		const title = opfSource ? cleanWattpadTitle(rawTitle, author) : rawTitle;
 		let summary = book.metadata.description?.trim() || null;
 
 		// Narrow view of each spine item that this module reads. epub2's
@@ -1012,6 +1074,11 @@ export async function parseEpub(buffer: Buffer, workId: string): Promise<ParsedE
 			if (webToEpubInfo >= 0) {
 				if (i < webToEpubInfo) return 'skip';
 				return i === webToEpubInfo ? 'preface' : 'chapter';
+			}
+			// WebToEpub's Wattpad layout (no Information page): its cover
+			// page, then one item per part.
+			if (opfSource) {
+				return /(?:^|\/)cover\.x?html?$/i.test(flow[i].href ?? '') ? 'skip' : 'chapter';
 			}
 			if (provisional[i]) return provisional[i] as ChapterKind;
 			if (isFicHub && htmls[i] !== null) {
@@ -1207,7 +1274,18 @@ export async function parseEpub(buffer: Buffer, workId: string): Promise<ParsedE
 			images
 		);
 
-		return { title, author, summary, chapters, chapterCount, images, tags, coverFilename, skinCss };
+		return {
+			title,
+			author,
+			summary,
+			chapters,
+			chapterCount,
+			images,
+			tags,
+			coverFilename,
+			skinCss,
+			opfSource
+		};
 	} finally {
 		await unlink(tmpPath).catch(() => {});
 	}
