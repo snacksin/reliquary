@@ -19,13 +19,13 @@
 		"format": "prettier --write ."
 	},
 	"dependencies": {
-		"@lucide/svelte": "^1.74.0",
-		"argon2": "^0.45.1",
-		"better-sqlite3": "^12.9.0",
-		"dompurify": "^3.5.1",
+		"@lucide/svelte": "^1.96.0",
+		"argon2": "^0.45.3",
+		"better-sqlite3": "^12.11.1",
+		"dompurify": "^3.5.2",
 		"epub2": "^3.0.2",
 		"jsdom": "^29.1.1",
-		"marked": "^18.0.5"
+		"marked": "^18.4.4"
 	},
 	"devDependencies": {
 		"@eslint/compat": "^2.0.4",
